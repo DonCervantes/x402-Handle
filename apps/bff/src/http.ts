@@ -28,13 +28,17 @@ import {
 } from "./http/responses";
 import {
   AEO_X402_REFRESH_PATH,
+  SHOWCASE_PAY_PATHS,
   STELLAR_PLAYGROUND_PAY_PATH,
   matchCustomerRoute,
   matchProviderDetailRoute,
+  matchRateLimitedRoute,
   matchStellarProviderRoute,
   normalizePath,
   readonlyRoutes,
 } from "./http/routes";
+import { type CorsPolicy, createCorsPolicy, resolveCorsConfig } from "./http/cors";
+import { type RateLimiter, createRateLimiter, resolveRateLimitConfig } from "./http/rate-limit";
 import { handleShowcaseRoute, showcaseRoutes } from "./showcase";
 import { getStellarHealth } from "./data/stellar-health";
 import { runPlaygroundPayment } from "./data/stellar-playground";
@@ -46,8 +50,11 @@ import {
   recommendStellarProviders,
 } from "./data/stellar-providers";
 
+// Subset of Bun's `Server` the handler uses. `requestIP` gives the socket
+// address used as the rate limit key.
 type RequestTimeoutController = {
   timeout(request: Request, seconds: number): void;
+  requestIP?(request: Request): { address: string } | null;
 };
 type RuntimeEnv = NodeJS.ProcessEnv;
 export type BffRuntimeMetadata = {
@@ -121,6 +128,10 @@ export const createBffHandler = (
   llmService: BffLlmService | null = resolveBffLlmService(),
   runtimeMetadata: BffRuntimeMetadata = resolveBffRuntimeMetadata(),
   x402Store: X402DiscoveryStore = createX402DiscoveryStore(),
+  edge: { cors: CorsPolicy; rateLimiter: RateLimiter } = {
+    cors: createCorsPolicy(resolveCorsConfig()),
+    rateLimiter: createRateLimiter(resolveRateLimitConfig()),
+  },
 ) => {
   let analyticsState: AnalyticsLoadState;
 
@@ -246,12 +257,21 @@ export const createBffHandler = (
     }
   };
 
-  return async (request: Request, server?: RequestTimeoutController) => {
+  const route = async (request: Request, server?: RequestTimeoutController): Promise<Response> => {
     const url = new URL(request.url);
     const path = normalizePath(url);
     const customerRoute = matchCustomerRoute(path);
     const providerRoute = matchProviderDetailRoute(path);
     const stellarProviderRoute = matchStellarProviderRoute(path);
+
+    // Limit before parsing bodies, checking tokens, or touching a provider, so
+    // a rejected caller costs nothing. Refresh is limited before its token
+    // check on purpose: that also caps token guessing.
+    const limitedRoute = matchRateLimitedRoute(request.method, path, customerRoute);
+    if (limitedRoute) {
+      const limited = edge.rateLimiter.consume(limitedRoute, request, server);
+      if (limited) return limited;
+    }
 
     // ─── Día 4 — registry Stellar (independiente del data layer legacy) ───
     if (request.method === "GET" && path === "/stellar/health") {
@@ -292,10 +312,7 @@ export const createBffHandler = (
         return handleAeoRefresh(request, server);
       }
 
-      if (
-        request.method === "POST" &&
-        (path === "/showcase/stripe-mpp/pay" || path === "/showcase/solana-mpp/pay")
-      ) {
+      if (request.method === "POST" && SHOWCASE_PAY_PATHS.has(path)) {
         return handleShowcaseRoute(request, path) ?? notFound(path);
       }
 
@@ -532,5 +549,11 @@ export const createBffHandler = (
     }
 
     return notFound(path);
+  };
+
+  return async (request: Request, server?: RequestTimeoutController) => {
+    const rejected = edge.cors.check(request);
+    if (rejected) return edge.cors.decorate(request, rejected);
+    return edge.cors.decorate(request, await route(request, server));
   };
 };

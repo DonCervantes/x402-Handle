@@ -30,6 +30,10 @@ x-main-bff: &main-bff
     # Authorized x402 discovery refresh token (external cron POSTs /aeo/x402/refresh).
     # Empty -> refresh endpoint disabled (403).
     BFF_X402_REFRESH_TOKEN: ${MAIN_BFF_X402_REFRESH_TOKEN:-${BFF_X402_REFRESH_TOKEN:-}}
+    # Browser origins allowed to call this BFF. Empty fails closed (403 for any Origin).
+    BFF_CORS_ALLOWED_ORIGINS: ${MAIN_BFF_CORS_ALLOWED_ORIGINS:-${BFF_CORS_ALLOWED_ORIGINS:-https://demo.flovia402.com}}
+    # Caddy is the only way in and rewrites X-Forwarded-For, so trust exactly one hop.
+    BFF_TRUSTED_PROXY_HOPS: ${BFF_TRUSTED_PROXY_HOPS:-1}
     # Persist refreshed discovery data on the /data volume so it survives redeploys.
     BFF_X402_DISCOVERY_DATA_DIR: /data/x402-discovery
     # Fall back to DEVELOP_HITPAY_* when MAIN_HITPAY_* is not configured
@@ -74,6 +78,10 @@ x-develop-bff: &develop-bff
     # Authorized x402 discovery refresh token (external cron POSTs /aeo/x402/refresh).
     # Empty -> refresh endpoint disabled (403).
     BFF_X402_REFRESH_TOKEN: ${DEVELOP_BFF_X402_REFRESH_TOKEN:-${BFF_X402_REFRESH_TOKEN:-}}
+    # Browser origins allowed to call this BFF. Empty fails closed (403 for any Origin).
+    BFF_CORS_ALLOWED_ORIGINS: ${DEVELOP_BFF_CORS_ALLOWED_ORIGINS:-${BFF_CORS_ALLOWED_ORIGINS:-https://demo.flovia402.com}}
+    # Caddy is the only way in and rewrites X-Forwarded-For, so trust exactly one hop.
+    BFF_TRUSTED_PROXY_HOPS: ${BFF_TRUSTED_PROXY_HOPS:-1}
     # Persist refreshed discovery data on the /data volume so it survives redeploys.
     BFF_X402_DISCOVERY_DATA_DIR: /data/x402-discovery
     HITPAY_API_KEY: ${DEVELOP_HITPAY_API_KEY:-${HITPAY_API_KEY:-}}
