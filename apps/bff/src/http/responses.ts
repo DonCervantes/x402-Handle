@@ -56,6 +56,15 @@ export const unauthorized = (message = "Missing or invalid authorization.") =>
 export const forbidden = (message = "Forbidden.") =>
   json({ error: "forbidden", message }, { status: 403 });
 
+export const rateLimited = (bucket: string, retryAfterSeconds: number) =>
+  json(
+    {
+      error: "rate_limited",
+      message: `Too many ${bucket} requests from this address. Retry after ${retryAfterSeconds}s.`,
+    },
+    { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
+  );
+
 export const analyticsLoading = () =>
   json(
     {

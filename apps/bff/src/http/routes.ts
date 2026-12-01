@@ -46,6 +46,20 @@ export const matchStellarProviderRoute = (path: string): StellarProviderRouteMat
 // Authorized POST endpoint that triggers a live x402 discovery refresh.
 export const AEO_X402_REFRESH_PATH = "/aeo/x402/refresh";
 
+// POST-only showcase routes that pay from a server-side wallet.
+export const SHOWCASE_PAY_PATHS: ReadonlySet<string> = new Set([
+  "/showcase/stripe-mpp/pay",
+  "/showcase/solana-mpp/pay",
+]);
+
+// GET showcase paid APIs. Without a credential they open a real payment with
+// the provider (Stripe PaymentIntent, HitPay checkout, Solana challenge).
+export const SHOWCASE_PAID_PATHS: ReadonlySet<string> = new Set([
+  "/showcase/stripe-mpp/paid",
+  "/showcase/hitpay-mpp/paid",
+  "/showcase/solana-mpp/paid",
+]);
+
 export type CustomerRouteKind =
   | "profile"
   | "intelligence"
@@ -66,6 +80,12 @@ const customerRoutePatterns: Array<[CustomerRouteKind, RegExp]> = [
   ["workflowIntent", /^\/customers\/([^/]+)\/llm\/workflow-intent$/],
 ];
 
+// Customer routes that run model inference on every call.
+export const LLM_GENERATION_ROUTE_KINDS: ReadonlySet<CustomerRouteKind> = new Set([
+  "upsellExplanation",
+  "workflowIntent",
+]);
+
 export const normalizePath = (url: URL) => url.pathname.replace(/\/$/, "") || "/";
 
 export const matchCustomerRoute = (path: string): CustomerRouteMatch | null => {
@@ -85,4 +105,27 @@ export const matchProviderDetailRoute = (path: string): { providerId: string } |
   const match = path.match(PROVIDER_DETAIL_PATTERN);
   if (!match?.[1]) return null;
   return { providerId: decodeURIComponent(match[1]) };
+};
+
+export type RateLimitedRoute = "pay" | "llm" | "refresh";
+
+/**
+ * Which rate limit bucket a request falls into, or `null` for unlimited routes.
+ * Showcase `/paid` shares the `pay` bucket with the pay routes because an
+ * unauthenticated GET there still creates a payment with the provider.
+ */
+export const matchRateLimitedRoute = (
+  method: string,
+  path: string,
+  customerRoute: CustomerRouteMatch | null,
+): RateLimitedRoute | null => {
+  if (method === "POST" && (path === STELLAR_PLAYGROUND_PAY_PATH || SHOWCASE_PAY_PATHS.has(path))) {
+    return "pay";
+  }
+  if (method === "GET" && SHOWCASE_PAID_PATHS.has(path)) return "pay";
+  if (method === "GET" && customerRoute && LLM_GENERATION_ROUTE_KINDS.has(customerRoute.kind)) {
+    return "llm";
+  }
+  if (method === "POST" && path === AEO_X402_REFRESH_PATH) return "refresh";
+  return null;
 };
