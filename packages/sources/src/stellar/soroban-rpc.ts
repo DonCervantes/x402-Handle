@@ -8,8 +8,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { networkPassphrase } from "./horizon";
 
-const sorobanUrl =
-  process.env.SOROBAN_RPC_URL || "https://soroban-testnet.stellar.org";
+const sorobanUrl = process.env.SOROBAN_RPC_URL || "https://soroban-testnet.stellar.org";
 
 export const sorobanRpc = new rpc.Server(sorobanUrl);
 
@@ -43,29 +42,60 @@ export async function simulateContractCall(opts: {
 
 // ───────────────────────────── Events (for indexer)
 
+export type ContractEvent = {
+  ledger: number;
+  timestamp: string;
+  contractId: string;
+  topics: unknown[];
+  value: unknown;
+  type: string;
+};
+
+export type ContractEventsPage = {
+  events: ContractEvent[];
+  cursor?: string;
+  latestLedger?: number;
+};
+
+export async function getContractEventsPage(opts: {
+  contractId: string;
+  fromLedger: number;
+  limit?: number;
+  cursor?: string;
+}): Promise<ContractEventsPage> {
+  const filters = [
+    {
+      type: "contract" as const,
+      contractIds: [opts.contractId],
+    },
+  ];
+  const limit = opts.limit ?? 100;
+  const res = await sorobanRpc.getEvents(
+    opts.cursor
+      ? { cursor: opts.cursor, filters, limit }
+      : { startLedger: opts.fromLedger, filters, limit },
+  );
+  return {
+    events: res.events.map((e: any) => ({
+      ledger: e.ledger,
+      timestamp: e.ledgerClosedAt,
+      contractId: e.contractId,
+      topics: e.topic.map((t: any) => scValToNative(t)),
+      value: scValToNative(e.value),
+      type: e.type,
+    })),
+    cursor: res.cursor || undefined,
+    latestLedger: res.latestLedger,
+  };
+}
+
 export async function getContractEvents(opts: {
   contractId: string;
   fromLedger: number;
   limit?: number;
 }) {
-  const res = await sorobanRpc.getEvents({
-    startLedger: opts.fromLedger,
-    filters: [
-      {
-        type: "contract",
-        contractIds: [opts.contractId],
-      },
-    ],
-    limit: opts.limit ?? 100,
-  });
-  return res.events.map((e: any) => ({
-    ledger: e.ledger,
-    timestamp: e.ledgerClosedAt,
-    contractId: e.contractId,
-    topics: e.topic.map((t: any) => scValToNative(t)),
-    value: scValToNative(e.value),
-    type: e.type,
-  }));
+  const { events } = await getContractEventsPage(opts);
+  return events;
 }
 
 // ───────────────────────────── Health

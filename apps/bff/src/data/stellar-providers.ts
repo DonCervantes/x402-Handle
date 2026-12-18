@@ -3,7 +3,12 @@
 // Deliberadamente separado del data layer legacy (EVM/Solana) en ./postgres-live
 // y ./analytics-source — son dominios distintos, no se mezclan.
 import type { ProviderIntelligence, StatsOverview, StellarProvider } from "contracts";
-import { computeTrustScore, rankProviders, type RankedProvider, type RankOptions } from "intelligence";
+import {
+  computeTrustScore,
+  rankProviders,
+  type RankedProvider,
+  type RankOptions,
+} from "intelligence";
 import { kyb } from "sources";
 const { getKybStatus } = kyb;
 
@@ -48,6 +53,7 @@ export async function listStellarProviders(): Promise<StellarProvider[]> {
     SELECT id, contract_id, provider_id, name, endpoint, price_usdc,
            owner_account, payment_asset, category, active, created_at, last_seen_at
     FROM providers
+    WHERE active
     ORDER BY provider_id ASC
   `;
   return rows.map(mapProviderRow);
@@ -158,7 +164,10 @@ export async function recommendStellarProviders(opts: RankOptions): Promise<Rank
       return intelligence ? { provider, trustScore: intelligence.trustScore } : null;
     }),
   );
-  return rankProviders(candidates.filter((c): c is NonNullable<typeof c> => c !== null), opts);
+  return rankProviders(
+    candidates.filter((c): c is NonNullable<typeof c> => c !== null),
+    opts,
+  );
 }
 
 /**
