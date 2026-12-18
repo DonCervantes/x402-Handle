@@ -2978,7 +2978,7 @@ x402-stellar-middleware/
 └── src/
     ├── types.ts              # Esquemas Zod del protocolo (X402_VERSION, X402Challenge, etc.)
     ├── verify.ts             # verifyUsdcPayment: consulta Horizon, valida memo/destination/asset/amount
-    ├── replay-cache.ts       # Cache TTL 24h de tx_hashes consumidos (idempotencia)
+    ├── replay-store.ts       # ReplayStore atómico y durable (Postgres ON CONFLICT DO NOTHING, sin TTL); memoria sólo tests
     ├── server.ts             # Middleware Hono: responde 402 con challenge si falta X-PAYMENT, verifica si está
     ├── client.ts             # x402Pay helper: hace GET, parsea 402, construye tx, firma, submit, reintenta
     └── index.ts              # Barrel export

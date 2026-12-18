@@ -2,7 +2,13 @@
 export { x402Stellar } from "./server";
 export { x402Pay } from "./client";
 export { verifyUsdcPayment } from "./verify";
-export { createReplayCache, defaultReplayCache } from "./replay-cache";
+export {
+  createInMemoryReplayStore,
+  createPostgresReplayStore,
+  createBunPostgresReplayClient,
+  resolveReplayStore,
+  resolveReplayDatabaseUrl,
+} from "./replay-store";
 export { logPaymentOnChain } from "./onchain-log";
 export { decideSponsorship } from "./sponsorship";
 export type {
@@ -22,5 +28,10 @@ export type {
   VerifyResult,
   VerifyFailureReason,
 } from "./types";
-export type { ReplayCache } from "./replay-cache";
+export type {
+  ReplayStore,
+  PostgresReplayClient,
+  PostgresReplayStoreOpts,
+  ReplayStoreEnv,
+} from "./replay-store";
 export type { X402PayOpts, X402PayResult } from "./client";
