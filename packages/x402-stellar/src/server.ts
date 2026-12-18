@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import {
   X402_VERSION,
   type X402Challenge,
+  type PaymentMethod,
   type X402ServerConfig,
 } from "./types";
 import { verifyUsdcPayment } from "./verify";
@@ -52,6 +53,14 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
     // ─── Sin pago: responder 402 con challenge ───────────────────────
     if (!paymentHeader) {
       const memo = newMemo();
+
+      // Build the accepts array: always include direct USDC, then append any
+      // extra path payment methods configured by the server operator.
+      const accepts: PaymentMethod[] = [{ asset: "USDC" }];
+      if (opts.acceptsPathPayment?.length) {
+        accepts.push(...opts.acceptsPathPayment);
+      }
+
       const challenge: X402Challenge = {
         version: X402_VERSION,
         network: opts.network,
@@ -60,6 +69,7 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
         destination: opts.destination,
         memo,
         expires_at: new Date(Date.now() + ttl * 1000).toISOString(),
+        accepts,
       };
       // Header informativo (opcional, no requerido por protocolo)
       c.header("X-PAYMENT-MEMO", memo);
@@ -96,6 +106,10 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
     if (!expectedMemo) {
       // No tenemos contra qué validar el memo → no podemos confirmar el pago
       const memo = newMemo();
+      const accepts: PaymentMethod[] = [{ asset: "USDC" }];
+      if (opts.acceptsPathPayment?.length) {
+        accepts.push(...opts.acceptsPathPayment);
+      }
       const challenge: X402Challenge = {
         version: X402_VERSION,
         network: opts.network,
@@ -104,6 +118,7 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
         destination: opts.destination,
         memo,
         expires_at: new Date(Date.now() + ttl * 1000).toISOString(),
+        accepts,
       };
       return c.json({ ...challenge, error: "missing_memo" }, 402);
     }
