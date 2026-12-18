@@ -1,4 +1,4 @@
 # Security-sensitive project configuration requires maintainer review.
-/package.json @DonCervantes
+package.json @DonCervantes
 *.config.* @DonCervantes
 /.github/** @DonCervantes
