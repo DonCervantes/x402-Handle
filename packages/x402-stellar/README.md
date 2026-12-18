@@ -85,6 +85,36 @@ Expired, exhausted, wrong-scope, or unknown sessions get a fresh 402 challenge
 rejected with `challenge_expired`. The agent SDK caches and reuses sessions per
 provider until the cap or expiry, then automatically requests a new one.
 
+## Receipt webhooks (#168)
+
+After a payment verifies, optionally notify provider-registered URLs with a
+signed receipt:
+
+```ts
+x402Stellar({
+  destination,
+  amountUsdc: "0.005",
+  network: "testnet",
+  receiptWebhook: {
+    providerId: "contractId/providerId",
+    secret: process.env.X402_WEBHOOK_SECRET!,
+    urls: ["https://provider.example/hooks/x402"],
+    // Allowed origins or origin+path prefixes. Falls back to the comma-separated
+    // X402_WEBHOOK_ALLOWLIST env var; empty allowlist disables delivery.
+    allowlist: ["https://provider.example"],
+  },
+});
+```
+
+Headers: `X-X402-Receipt-Event`, `X-X402-Receipt-Timestamp` (unix seconds),
+`X-X402-Receipt-Signature` (`sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`),
+and `Idempotency-Key` (tx hash). Payload: `event`, `providerId`, `txHash`,
+`amount`, `payer`, `memo`, `sessionId` (null unless a session was activated),
+`createdAt`. Receivers can check headers with `verifyReceiptSignature`.
+Failed deliveries retry with exponential backoff (`maxAttempts` default 3,
+`baseDelayMs` default 250ms) and the request handler still runs exactly once;
+a replayed tx is rejected by the replay cache and never re-delivers.
+
 ## Sponsored Stellar fees (Testnet-only, opt-in)
 
 Agents normally need XLM to submit a USDC payment because Stellar transaction fees are paid in XLM. This package exposes a policy decision helper for a provider or HANDLE sponsor, but it intentionally does **not** submit or sign fee-bump transactions automatically.

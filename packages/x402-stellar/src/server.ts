@@ -19,6 +19,7 @@ import {
 import { verifyUsdcPayment } from "./verify";
 import { defaultReplayCache, type ReplayCache } from "./replay-cache";
 import { createSessionStore, type PaymentSession, type SessionStore } from "./sessions";
+import { RECEIPT_WEBHOOK_EVENT, deliverReceiptWebhook } from "./webhooks";
 
 const USDC_ISSUERS = {
   testnet: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
@@ -95,6 +96,37 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
     }
     c.header("X-PAYMENT-MEMO", memo);
     return challenge;
+  };
+
+  const sendReceiptWebhook = async (info: {
+    txHash: string;
+    amount: string;
+    payer: string;
+    memo: string;
+    sessionId: string | null;
+  }) => {
+    const webhook = opts.receiptWebhook;
+    if (!webhook) return;
+    try {
+      const result = await deliverReceiptWebhook(webhook, {
+        event: RECEIPT_WEBHOOK_EVENT,
+        providerId: webhook.providerId,
+        txHash: info.txHash,
+        amount: info.amount,
+        payer: info.payer,
+        memo: info.memo,
+        sessionId: info.sessionId,
+        createdAt: new Date(sessionStore.now()).toISOString(),
+      });
+      if (!result.delivered) {
+        console.error(
+          `[x402-stellar] receipt webhook failed: ${result.reason ?? "unknown"} (attempts=${result.attempts})`,
+          result.errors?.join("; ") ?? "",
+        );
+      }
+    } catch (err) {
+      console.error("[x402-stellar] receipt webhook error:", err);
+    }
   };
 
   const applySessionHeaders = (c: Context, session: PaymentSession) => {
@@ -206,6 +238,13 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
       }
       const session = activated.session;
       applySessionHeaders(c, session);
+      await sendReceiptWebhook({
+        txHash: result.txHash,
+        amount: result.amount,
+        payer: result.payer,
+        memo: result.memo,
+        sessionId: session.id,
+      });
       if (opts.onPaymentVerified) {
         try {
           await opts.onPaymentVerified({
@@ -230,6 +269,14 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
       await next();
       return;
     }
+
+    await sendReceiptWebhook({
+      txHash: result.txHash,
+      amount: result.amount,
+      payer: result.payer,
+      memo: result.memo,
+      sessionId: null,
+    });
 
     if (opts.onPaymentVerified) {
       try {

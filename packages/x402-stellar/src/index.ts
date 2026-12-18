@@ -34,4 +34,18 @@ export type {
   VerifyFailureReason,
 } from "./types";
 export type { ReplayCache } from "./replay-cache";
+export {
+  RECEIPT_WEBHOOK_EVENT,
+  deliverReceiptWebhook,
+  isWebhookUrlAllowed,
+  parseWebhookAllowlist,
+  receiptSignaturePayload,
+  signReceipt,
+  verifyReceiptSignature,
+} from "./webhooks";
+export type {
+  ReceiptWebhookConfig,
+  ReceiptWebhookPayload,
+  ReceiptWebhookResult,
+} from "./webhooks";
 export type { X402PayOpts, X402PayResult, X402SessionInfo } from "./client";

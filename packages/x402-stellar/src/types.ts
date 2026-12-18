@@ -1,5 +1,6 @@
 // code/x402-stellar-middleware/src/types.ts
 import { z } from "zod";
+import type { ReceiptWebhookConfig } from "./webhooks";
 
 export const X402_VERSION = "x402-stellar-1";
 
@@ -74,6 +75,11 @@ export interface X402ServerConfig {
    * window. Session ids are server-issued challenge memos (never client ids).
    */
   session?: X402SessionConfig;
+  /**
+   * Optional signed receipt webhook after a verified payment. URLs are
+   * restricted by config.allowlist or X402_WEBHOOK_ALLOWLIST.
+   */
+  receiptWebhook?: ReceiptWebhookConfig;
 }
 
 /**
