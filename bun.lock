@@ -134,6 +134,17 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/mcp-server": {
+      "name": "@handle/mcp-server",
+      "version": "0.1.0",
+      "dependencies": {
+        "@flovia/x402-stellar": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.13",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/sources": {
       "name": "sources",
       "version": "0.1.0",
@@ -321,6 +332,8 @@
     "@flovia/agent-sdk": ["@flovia/agent-sdk@workspace:packages/agent-sdk"],
 
     "@flovia/x402-stellar": ["@flovia/x402-stellar@workspace:packages/x402-stellar"],
+
+    "@handle/mcp-server": ["@handle/mcp-server@workspace:packages/mcp-server"],
 
     "@hit-pay/mpp": ["@hit-pay/mpp@0.0.2-beta.1", "", { "dependencies": { "jose": "^5.9.6", "nanoid": "^5.0.9" } }, "sha512-95t2NkCT17oF4AimJ/p5YDf71H5r4TxTS2XSR/M0EOnZ8gMkTMNQYqIGNnETgVErC1vvjzcmrEtmjl0fdhAHGA=="],
 
