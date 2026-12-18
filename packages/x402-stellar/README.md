@@ -56,6 +56,31 @@ const data = await x402Pay({
 });
 ```
 
+
+## Failed delivery refunds
+
+A verified payment can be refunded when the protected handler throws or returns a 5xx response. Refunds are sent from a separate provider-funded USDC account; the refund account must hold enough USDC and XLM to submit the transaction.
+
+```ts
+app.use(
+  "/api/*",
+  x402Stellar({
+    destination: process.env.PROVIDER_ACCOUNT!,
+    amountUsdc: "0.005",
+    network: "testnet",
+    refundPolicy: "auto",
+    refundSecret: process.env.PROVIDER_REFUND_SECRET!,
+  })
+);
+```
+
+- `refundPolicy: "none"` (default): do not initiate a refund.
+- `refundPolicy: "manual"`: mark the failed delivery as requiring a manual refund; no transaction is submitted.
+- `refundPolicy: "auto"`: sign and submit a full USDC refund from `refundSecret` to the original payer, reusing the original payment memo. The middleware includes `refund_tx` and `refund_status` in the failure response.
+- `refundHorizonUrl` can override the Horizon endpoint used for refund submission; otherwise `horizonUrl` or the network default is used.
+
+Keep `refundSecret` in a secret manager or environment variable. Do not use the payer's secret: the refund is provider-funded.
+
 ## Sponsored Stellar fees (Testnet-only, opt-in)
 
 Agents normally need XLM to submit a USDC payment because Stellar transaction fees are paid in XLM. This package exposes a policy decision helper for a provider or HANDLE sponsor, but it intentionally does **not** submit or sign fee-bump transactions automatically.

@@ -30,6 +30,12 @@ export interface X402ServerConfig {
   horizonUrl?: string;                          // default per network
   usdcIssuer?: string;                          // default per network
   challengeTtlSec?: number;                     // default 300 (5 min)
+  /** Policy for payments whose protected handler fails after verification. */
+  refundPolicy?: "none" | "auto" | "manual";
+  /** Secret seed for the provider-funded USDC refund account (required for auto). */
+  refundSecret?: string;
+  /** Optional Horizon URL dedicated to refund submissions. */
+  refundHorizonUrl?: string;
   /**
    * Llamado después de verificar exitosamente. Útil para registrar
    * el pago en el contrato Soroban o en una DB local.

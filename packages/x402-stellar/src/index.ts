@@ -2,6 +2,8 @@
 export { x402Stellar } from "./server";
 export { x402Pay } from "./client";
 export { verifyUsdcPayment } from "./verify";
+export { buildRefundTransaction, submitUsdcRefund } from "./refund";
+export type { BuildRefundTransactionOpts, SubmitRefundOpts, RefundNetwork } from "./refund";
 export { createReplayCache, defaultReplayCache } from "./replay-cache";
 export { logPaymentOnChain } from "./onchain-log";
 export { decideSponsorship } from "./sponsorship";
