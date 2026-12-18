@@ -106,3 +106,42 @@ export const StatsOverviewSchema = z
   .strict();
 
 export type StatsOverview = z.infer<typeof StatsOverviewSchema>;
+
+// Registry-backed provider health (#169): last successful payment from the
+// indexed registry plus a cheap, rate-limited, unpaid endpoint probe.
+export const ProviderProbeStatusSchema = z.enum(["ok", "degraded", "unknown"]);
+export type ProviderProbeStatus = z.infer<typeof ProviderProbeStatusSchema>;
+
+export const ProviderProbeResultSchema = z
+  .object({
+    status: ProviderProbeStatusSchema,
+    checkedAt: z.string().datetime().nullable(),
+    latencyMs: z.number().int().nonnegative().nullable(),
+    httpStatus: z.number().int().nullable(),
+  })
+  .strict();
+export type ProviderProbeResult = z.infer<typeof ProviderProbeResultSchema>;
+
+export const ProviderHealthSchema = z
+  .object({
+    providerId: z.string().min(1),
+    lastSuccessfulPaymentAt: z.string().datetime().nullable(),
+    probe: ProviderProbeResultSchema,
+  })
+  .strict();
+export type ProviderHealth = z.infer<typeof ProviderHealthSchema>;
+
+export const StellarProviderHealthResponseSchema = z
+  .object({
+    generatedAt: z.string().datetime(),
+    source: z.enum(["registry", "fixture"]),
+    probe: z
+      .object({
+        enabled: z.boolean(),
+        intervalSec: z.number().int().nonnegative(),
+      })
+      .strict(),
+    providers: z.array(ProviderHealthSchema),
+  })
+  .strict();
+export type StellarProviderHealthResponse = z.infer<typeof StellarProviderHealthResponseSchema>;

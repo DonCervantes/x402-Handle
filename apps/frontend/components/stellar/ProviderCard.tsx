@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { StellarProvider } from "contracts";
+import type { ProviderHealthBadge } from "@/lib/provider-health";
 import { ScoreRing } from "./ScoreRing";
 
 const KYB_LABEL: Record<string, string> = {
@@ -14,13 +15,20 @@ const KYB_COLOR: Record<string, string> = {
   none: "var(--text-3)",
 };
 
+const HEALTH_COLOR: Record<string, string> = {
+  ok: "var(--signal-priority)",
+  degraded: "var(--danger)",
+  unknown: "var(--text-3)",
+};
+
 type ProviderCardProps = {
   provider: StellarProvider;
   trustScore?: number;
   kybStatus?: "verified" | "pending" | "none";
+  healthBadge?: ProviderHealthBadge | null;
 };
 
-export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardProps) {
+export function ProviderCard({ provider, trustScore, kybStatus, healthBadge }: ProviderCardProps) {
   return (
     <Link
       href={`/providers/${provider.id.replace("/", "--")}`}
@@ -71,6 +79,14 @@ export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardPr
             {kybStatus && (
               <span style={{ fontSize: 11, color: KYB_COLOR[kybStatus] }}>
                 {KYB_LABEL[kybStatus]}
+              </span>
+            )}
+            {healthBadge && (
+              <span
+                title={healthBadge.title}
+                style={{ fontSize: 11, color: HEALTH_COLOR[healthBadge.tone] }}
+              >
+                ● {healthBadge.label}
               </span>
             )}
             {!provider.active && (

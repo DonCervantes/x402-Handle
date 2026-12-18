@@ -4,10 +4,15 @@ import { MobileMenuButton } from "@/components/shell/MobileMenuButton";
 import { SdkPreviewNoticeBar } from "@/components/shell/SdkPreviewNoticeBar";
 import { ProviderCard } from "@/components/stellar/ProviderCard";
 import { getServerDashboardMode } from "@/lib/data-mode";
-import { getStellarProviders } from "@/lib/api/client";
+import { getStellarProviderHealth, getStellarProviders } from "@/lib/api/client";
+import { healthBadgeForProvider } from "@/lib/provider-health";
 
 export default async function ProvidersIndexPage() {
-  const [dataMode, providers] = await Promise.all([getServerDashboardMode(), getStellarProviders()]);
+  const [dataMode, providers, health] = await Promise.all([
+    getServerDashboardMode(),
+    getStellarProviders(),
+    getStellarProviderHealth().catch(() => null),
+  ]);
 
   return (
     <>
@@ -41,7 +46,11 @@ export default async function ProvidersIndexPage() {
               </header>
               <div className="providers-grid">
                 {providers.map((provider) => (
-                  <ProviderCard key={provider.id} provider={provider} />
+                  <ProviderCard
+                    key={provider.id}
+                    provider={provider}
+                    healthBadge={healthBadgeForProvider(health, provider.id)}
+                  />
                 ))}
               </div>
             </div>

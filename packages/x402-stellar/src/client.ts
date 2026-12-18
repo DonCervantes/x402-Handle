@@ -39,6 +39,14 @@ export interface X402PayOpts {
   maxAmountUsdc?: number;
   /** Opcional: timeout de espera de confirmación on-chain en ms (default 30s) */
   confirmationTimeoutMs?: number;
+  /** Optional server-issued payment session id to reuse before paying again. */
+  sessionId?: string;
+}
+
+export interface X402SessionInfo {
+  id: string;
+  expiresAt: string;
+  remainingCalls: number | null;
 }
 
 export interface X402PayResult {
@@ -53,6 +61,8 @@ export interface X402PayResult {
     memo: string;
     destination: string;
   };
+  /** Present when the provider advertised/activated a paid session. */
+  session?: X402SessionInfo;
   /** ms desde inicio hasta data recibida */
   elapsedMs: number;
 }
@@ -65,15 +75,22 @@ export async function x402Pay(opts: X402PayOpts): Promise<X402PayResult> {
 
   const t0 = Date.now();
 
-  // 1) Request inicial — esperamos 402
-  const firstRes = await fetchImpl(opts.url, opts.fetchInit);
+  // 1) Request inicial — esperamos 402 (o 200 si ya traemos una sesión activa)
+  const initialHeaders = new Headers(opts.fetchInit?.headers ?? {});
+  if (opts.sessionId) initialHeaders.set("X-PAYMENT-SESSION", opts.sessionId);
+  const firstRes = await fetchImpl(opts.url, {
+    ...opts.fetchInit,
+    headers: initialHeaders,
+  });
+  const firstSession = parseSessionHeaders(firstRes.headers);
   if (firstRes.status !== 402) {
-    // El endpoint no estaba protegido, o ya nos sirvió
+    // El endpoint no estaba protegido, o ya nos sirvió (p.ej. sesión vigente)
     const data = await tryJson(firstRes);
     return {
       response: firstRes,
       data,
       payment: { txHash: "", amount: "0", memo: "", destination: "" },
+      ...(firstSession ? { session: firstSession } : {}),
       elapsedMs: Date.now() - t0,
     };
   }
@@ -126,6 +143,7 @@ export async function x402Pay(opts: X402PayOpts): Promise<X402PayResult> {
   });
 
   const data = await tryJson(secondRes);
+  const session = parseSessionHeaders(secondRes.headers);
 
   return {
     response: secondRes,
@@ -136,7 +154,24 @@ export async function x402Pay(opts: X402PayOpts): Promise<X402PayResult> {
       memo: challenge.memo,
       destination: challenge.destination,
     },
+    ...(session ? { session } : {}),
     elapsedMs: Date.now() - t0,
+  };
+}
+
+function parseSessionHeaders(headers: Headers): X402SessionInfo | undefined {
+  const id = headers.get("x-payment-session")?.trim();
+  const expiresAt = headers.get("x-payment-session-expires-at")?.trim();
+  if (!id || !expiresAt) return undefined;
+  const remainingRaw = headers.get("x-payment-session-remaining");
+  const remainingCalls =
+    remainingRaw === null || remainingRaw.trim() === ""
+      ? null
+      : Number.parseInt(remainingRaw, 10);
+  return {
+    id,
+    expiresAt,
+    remainingCalls: remainingCalls !== null && Number.isFinite(remainingCalls) ? remainingCalls : null,
   };
 }
 

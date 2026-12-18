@@ -1,4 +1,7 @@
 import type { StellarProvider } from "contracts";
+import type { X402PayOpts, X402PayResult } from "@flovia/x402-stellar/client";
+
+export type X402PayFn = (opts: X402PayOpts) => Promise<X402PayResult>;
 
 export type RankedStellarProvider = {
   provider: StellarProvider;
@@ -15,6 +18,8 @@ export type FloviaOpts = {
   bffUrl?: string;
   /** Máximo monto USDC por call que el SDK aceptará pagar sin pedir confirmación explícita. */
   maxAmountUsdc?: number;
+  /** Optional override for the x402 payment function (tests/custom transports). */
+  payFn?: X402PayFn;
 };
 
 export type RecommendOpts = {

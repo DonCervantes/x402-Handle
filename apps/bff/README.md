@@ -25,6 +25,7 @@ bun run verify
 - `GET /analytics/services/coingecko/summary` -> coingecko macro service analytics summary
 - `GET /analytics/services/comparison` -> coingecko and public x402 peer service comparison
 - `GET /analytics/services/quadrants` -> quadrant-ready service comparison data using average transactions per user vs endpoint diversity
+- `GET /stellar/providers/health` -> per-provider last successful indexed payment time plus a recent, rate-limited, unauthenticated endpoint probe (returns `source: "fixture"` with no provider entries in fixture mode; probes never send a payment header or use a payer wallet). Env: `BFF_PROVIDER_PROBE_ENABLED` (default true), `BFF_PROVIDER_PROBE_INTERVAL_SEC` (default 60), `BFF_PROVIDER_PROBE_TIMEOUT_MS` (default 3000).
 
 The demo endpoint responses follow `docs/phase-b/api-contract.md` and the Phase B schema in `packages/contracts`.
 Demo labels and expected future SDK telemetry fields are distinguished by `provenance` / `provenanceByField` / `reasons` in responses.

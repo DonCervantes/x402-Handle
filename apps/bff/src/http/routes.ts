@@ -14,6 +14,7 @@ export const readonlyRoutes = new Set([
   // Día 4 — registry Stellar (separado del data layer legacy de arriba)
   "/stellar/health",
   "/stellar/providers",
+  "/stellar/providers/health",
   "/stellar/recommend",
   "/stats/overview",
 ]);
