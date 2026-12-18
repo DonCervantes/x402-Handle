@@ -7,6 +7,9 @@ on:
       - develop
       - main
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: Verify
@@ -20,11 +23,17 @@ jobs:
         with:
           bun-version: 1.3.13
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Verify offline checks
         run: bun run verify
+
+      - name: Test Soroban contract
+        run: cargo test --manifest-path contracts/soroban-registry/Cargo.toml
 
       - name: Check formatting
         run: bun run format:check
