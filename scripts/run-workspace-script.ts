@@ -11,6 +11,7 @@ const workspaces = [
   "packages/contracts",
   "packages/sources",
   "packages/intelligence",
+  "packages/mcp-server",
   "apps/cli",
   "apps/data",
   "apps/bff",
