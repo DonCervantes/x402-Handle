@@ -43,8 +43,11 @@ import {
   validateRouteAnalyticsSummaryResponse,
 } from "contracts";
 
-const request = (path: string, init: RequestInit = {}) =>
-  new Request(`http://localhost${path}`, init);
+const request = (path: string, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  headers.set("x-api-key", "test-llm-key");
+  return new Request(`http://localhost${path}`, { ...init, headers });
+};
 
 const originalAnalyticsSource = process.env.BFF_ANALYTICS_SOURCE;
 const runtimeMetadata = {
@@ -90,6 +93,14 @@ const llmEnvKeys = [
   "BFF_DEPLOY_ID",
   "HOSTNAME",
   "DATABASE_URL",
+  "BFF_LLM_API_KEY",
+  "BFF_CORS_ALLOWED_ORIGINS",
+  "BFF_RATE_LIMIT_PAY_PER_MINUTE",
+  "BFF_RATE_LIMIT_LLM_PER_MINUTE",
+  "BFF_RATE_LIMIT_REFRESH_PER_MINUTE",
+  "BFF_LLM_DAILY_CALL_LIMIT",
+  "BFF_LLM_DAILY_TOKEN_LIMIT",
+  "BFF_LLM_RESPONSE_CACHE_TTL_MS",
 ] as const;
 
 const snapshotLlmEnv = () =>
@@ -217,6 +228,7 @@ describe("BFF routes", () => {
   beforeEach(() => {
     llmEnvSnapshot = snapshotLlmEnv();
     clearLlmEnv();
+    process.env.BFF_LLM_API_KEY = "test-llm-key";
   });
 
   afterEach(() => {
