@@ -11,17 +11,13 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { randomUUID } from "node:crypto";
 
-import {
-  X402_VERSION,
-  type X402Challenge,
-  type X402ServerConfig,
-} from "./types";
+import { X402_VERSION, type X402Challenge, type X402ServerConfig } from "./types";
 import { verifyUsdcPayment } from "./verify";
-import { defaultReplayCache, type ReplayCache } from "./replay-cache";
+import { createInMemoryReplayStore, type ReplayStore } from "./replay-store";
 
 const USDC_ISSUERS = {
   testnet: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
-  public:  "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+  public: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
 };
 
 /**
@@ -33,11 +29,23 @@ function newMemo(): string {
 }
 
 export interface X402StellarMiddlewareOpts extends X402ServerConfig {
-  replayCache?: ReplayCache;
+  /**
+   * Replay store used to atomically reserve consumed tx hashes. Production
+   * deployments must pass the durable Postgres store; when omitted the
+   * middleware falls back to the in-memory store, which refuses to start
+   * under NODE_ENV=production.
+   */
+  replayStore?: ReplayStore;
+  /**
+   * Verifier override, primarily for tests. Defaults to the Horizon-backed
+   * `verifyUsdcPayment`.
+   */
+  verifyPayment?: typeof verifyUsdcPayment;
 }
 
 export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler {
-  const cache = opts.replayCache ?? defaultReplayCache;
+  const store = opts.replayStore ?? createInMemoryReplayStore();
+  const verifyPayment = opts.verifyPayment ?? verifyUsdcPayment;
   const ttl = opts.challengeTtlSec ?? 300;
   const issuer = opts.usdcIssuer ?? USDC_ISSUERS[opts.network];
 
@@ -80,13 +88,7 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
       }
     }
 
-    if (cache.has(txHash)) {
-      return c.json(
-        { error: "already_consumed", detail: "This payment was already used." },
-        402
-      );
-    }
-
+    // ─── Reserva atómica del hash ANTES de llamar a Horizon ──────────, no podemos verificar sin él.
     // Si el cliente no envió memo, no podemos verificar sin él.
     // Lo recuperamos del request si fue enviado en query param "memo" como fallback,
     // o pedimos que se reenvíe el challenge (regenerar).
@@ -108,7 +110,23 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
       return c.json({ ...challenge, error: "missing_memo" }, 402);
     }
 
-    const result = await verifyUsdcPayment({
+    // ─── Reserva atómica del hash ANTES de llamar a Horizon ──────────
+    // consume() decide quién gana la carrera: exactamente un request por
+    // tx hash llega a verificar, sin importar cuántos lleguen en paralelo
+    // o desde cuántas instancias. No hay TTL: un hash gastado no vuelve.
+    let reserved = false;
+    try {
+      reserved = await store.consume(txHash);
+    } catch (err) {
+      console.error("[x402-stellar] replay store consume failed:", err);
+      return c.json({ error: "replay_store_error" }, 500);
+    }
+
+    if (!reserved) {
+      return c.json({ error: "already_consumed", detail: "This payment was already used." }, 402);
+    }
+
+    const result = await verifyPayment({
       txHash,
       expected: {
         destination: opts.destination,
@@ -121,11 +139,17 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
     });
 
     if (!result.ok) {
+      // La reserva se libera: el pago no se consumió, el cliente puede
+      // reintentar con el mismo hash si corrige la causa del rechazo.
+      try {
+        await store.release(txHash);
+      } catch (err) {
+        console.error("[x402-stellar] replay store release failed:", err);
+      }
       return c.json({ error: result.reason, detail: result.detail }, 402);
     }
 
-    // ─── Pago válido: marcar consumido + callback opcional ───────────
-    cache.add(txHash);
+    // ─── Pago válido: la reserva queda consumida + callback opcional ──
     if (opts.onPaymentVerified) {
       try {
         await opts.onPaymentVerified({

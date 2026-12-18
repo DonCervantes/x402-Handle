@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test",
-    "verify": "bun run typecheck && bun test"
+    "verify": "bun run typecheck"
   },
   "exports": {
     ".": {

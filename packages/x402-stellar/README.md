@@ -14,7 +14,7 @@ src/
 ├── server.ts       # middleware estilo Hono/Express
 ├── client.ts       # helper para agentes (paga + reintenta)
 ├── verify.ts       # verificación on-chain (consulta Horizon)
-└── replay-cache.ts # idempotencia por tx_hash
+└── replay-store.ts # idempotencia atómica y durable por tx_hash
 ```
 
 ## Instalación (en el monorepo)
@@ -33,6 +33,9 @@ app.use(
     destination: process.env.PROVIDER_ACCOUNT!,      // G...
     amountUsdc: "0.005",
     network: "testnet",
+    // durable en producción (Postgres ON CONFLICT DO NOTHING, sin TTL);
+    // en dev/test cae al store en memoria, que rechaza NODE_ENV=production
+    replayStore: await resolveReplayStore(process.env),
     onPaymentVerified: async ({ txHash, payer }) => {
       // opcional: log_payment al contrato Soroban
     },
@@ -77,7 +80,12 @@ Use `decideSponsorship` as the deterministic policy layer; transaction construct
 
 - **Sólo USDC.** Multi-asset queda para v2.
 - **Memo único** por challenge: garantiza idempotencia.
-- **Replay protection** local con TTL de 24h por defecto.
+- **Replay protection** durable y atómica: el middleware reserva el tx hash
+  (`consume`) antes de llamar a Horizon y lo libera (`release`) sólo si la
+  verificación falla. El store Postgres usa `INSERT … ON CONFLICT DO NOTHING`
+  (sin TTL); el store en memoria es sólo para tests y se niega a iniciar con
+  `NODE_ENV=production`. En producción, configura `X402_REPLAY_DATABASE_URL`
+  (o un `DATABASE_URL` postgres://) para el store durable.
 - **Verificación contra Horizon**, nunca contra el cliente.
 
 ## Tests
