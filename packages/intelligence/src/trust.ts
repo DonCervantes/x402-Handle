@@ -4,8 +4,8 @@
 //
 //   age      = min(1, days_since_registered / 90)        w1 = 0.15
 //   volume   = min(1, log10(usdc_volume_30d + 1) / 4)     w2 = 0.30
-//   kyb      = 1.0 verified, 0.3 pending, 0 none          w3 = 0.30
-//   claims   = 1 - min(1, disputes / payments)            w4 = 0.15
+//   kyb      = 0 mientras el KYB sea demo (mock)          w3 = 0.30
+//   claims   = 0.5 neutral (no existe sistema de disputas) w4 = 0.15
 //   recency  = 1.0 si activo en 7d, 0.5 si 30d, 0 si más  w5 = 0.10
 //
 //   Score final = round(100 · sum(pesos · factores))
@@ -50,15 +50,21 @@ export function volumeFactor(volume30dUsdc: number): number {
   return clamp01(Math.log10(safeVolume + 1) / 4);
 }
 
-export function kybFactor(status: KybStatus): number {
-  if (status === "verified") return 1.0;
-  if (status === "pending") return 0.3;
+/**
+ * El único KYB disponible hoy es el mock (demo) de `sources/kyb/mock.ts`; un
+ * KYB demo no aporta puntos. Cuando exista una integración SEP-12 real, esta
+ * función podrá volver a puntuar por estado con un flag de "no demo".
+ */
+export function kybFactor(_status: KybStatus): number {
   return 0;
 }
 
-export function claimsFactor(disputeCount: number, paymentCount: number): number {
-  if (paymentCount <= 0) return 0; // sin historial de pagos, sin señal (ni positiva ni negativa)
-  return clamp01(1 - Math.min(1, disputeCount / paymentCount));
+/**
+ * Neutral 0.5: no existe sistema de disputas, así que no hay señal de
+ * reclamaciones. El peso (0.15) se conserva para no cambiar el esquema.
+ */
+export function claimsFactor(_disputeCount: number, _paymentCount: number): number {
+  return 0.5;
 }
 
 export function recencyFactor(lastPaymentAt: Date | null, now: Date): number {

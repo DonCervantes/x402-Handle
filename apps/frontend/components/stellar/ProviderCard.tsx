@@ -18,9 +18,10 @@ type ProviderCardProps = {
   provider: StellarProvider;
   trustScore?: number;
   kybStatus?: "verified" | "pending" | "none";
+  kybDemo?: boolean;
 };
 
-export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardProps) {
+export function ProviderCard({ provider, trustScore, kybStatus, kybDemo }: ProviderCardProps) {
   return (
     <Link
       href={`/providers/${provider.id.replace("/", "--")}`}
@@ -71,6 +72,7 @@ export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardPr
             {kybStatus && (
               <span style={{ fontSize: 11, color: KYB_COLOR[kybStatus] }}>
                 {KYB_LABEL[kybStatus]}
+                {kybDemo ? " (demo)" : ""}
               </span>
             )}
             {!provider.active && (

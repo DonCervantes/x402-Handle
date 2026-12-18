@@ -68,6 +68,8 @@ export const ProviderIntelligenceSchema = z
         kybProvider: z.string().optional(),
         kybTier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
         verifiedAt: z.string().datetime().optional(),
+        /** true = KYB demo (mock); no aporta puntos al Trust Score. */
+        demo: z.boolean(),
       })
       .strict(),
     financial: z

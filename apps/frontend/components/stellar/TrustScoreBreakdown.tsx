@@ -51,7 +51,8 @@ export function TrustScoreBreakdown({ trustScore }: { trustScore: TrustScore }) 
         ))}
         <span style={{ fontSize: 11, color: "var(--text-3)", marginTop: 4 }}>
           Calculado {new Date(trustScore.computedAt).toLocaleString()} — fórmula determinística,
-          no ML.
+          no ML. Claims = 0.5 neutral (aún no existe sistema de disputas); KYB demo = 0; volumen
+          y recencia solo cuentan pagos verificados en Horizon.
         </span>
       </div>
     </div>

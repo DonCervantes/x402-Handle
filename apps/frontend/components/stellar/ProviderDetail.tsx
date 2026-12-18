@@ -78,7 +78,10 @@ export function ProviderDetail({ intelligence }: { intelligence: ProviderIntelli
               content: (
                 <dl style={{ display: "grid", gridTemplateColumns: "160px 1fr", rowGap: 10 }}>
                   <dt style={{ color: "var(--text-3)" }}>Estado</dt>
-                  <dd>{kyb.status}</dd>
+                  <dd>
+                    {kyb.status}
+                    {kyb.demo ? " (demo)" : ""}
+                  </dd>
                   <dt style={{ color: "var(--text-3)" }}>Proveedor KYB</dt>
                   <dd>{kyb.kybProvider ?? "—"}</dd>
                   <dt style={{ color: "var(--text-3)" }}>Tier</dt>
@@ -88,7 +91,8 @@ export function ProviderDetail({ intelligence }: { intelligence: ProviderIntelli
                   <dd
                     style={{ gridColumn: "1 / -1", fontSize: 12, color: "var(--text-3)", marginTop: 4 }}
                   >
-                    Mock demo (anchor SEP-12 real planeado post-hackathon).
+                    Mock demo: el KYB demo no aporta puntos al Trust Score (anchor SEP-12 real
+                    planeado post-hackathon).
                   </dd>
                 </dl>
               ),

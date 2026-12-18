@@ -5,7 +5,24 @@
 import type { ProviderIntelligence, StatsOverview, StellarProvider } from "contracts";
 import { computeTrustScore, rankProviders, type RankedProvider, type RankOptions } from "intelligence";
 import { kyb } from "sources";
+import {
+  MAX_PAYMENTS_VERIFIED,
+  createCachedVerifier,
+  summarizeVerifiedPayments,
+  type PaymentRow,
+  type PaymentVerifier,
+  type VerifiedFinancialStats,
+} from "./payment-verification";
 const { getKybStatus } = kyb;
+
+const defaultPaymentVerifier = createCachedVerifier();
+
+type PaymentDbRow = {
+  tx_hash: string;
+  payer_account: string;
+  amount_usdc: string | number;
+  paid_at: Date | string;
+};
 
 type ProviderRow = {
   id: string;
@@ -63,43 +80,32 @@ export async function getStellarProviderById(id: string): Promise<StellarProvide
   return rows[0] ? mapProviderRow(rows[0]) : null;
 }
 
-type FinancialStats = {
-  volume30dUsdc: number;
-  paymentCount30d: number;
-  uniquePayers30d: number;
-  lastPaymentAt: string | null;
-  paymentCountLifetime: number;
-};
-
-async function getFinancialStats(providerId: string): Promise<FinancialStats> {
-  const [agg30d] = await Bun.sql<
-    Array<{
-      volume: string | null;
-      count: string | number;
-      unique_payers: string | number;
-    }>
-  >`
-    SELECT
-      COALESCE(SUM(amount_usdc), 0) AS volume,
-      COUNT(*) AS count,
-      COUNT(DISTINCT payer_account) AS unique_payers
+/**
+ * Estadísticas financieras para el Trust Score. Solo cuentan pagos cuya
+ * transacción existe en Horizon (éxito + pago USDC al owner por el monto
+ * registrado): las entradas de log_payment sin transacción real se ignoran.
+ * Se limita a los MAX_PAYMENTS_VERIFIED pagos más recientes para acotar las
+ * llamadas a Horizon por request.
+ */
+async function getFinancialStats(
+  providerId: string,
+  ownerAccount: string,
+  verifier: PaymentVerifier = defaultPaymentVerifier,
+): Promise<VerifiedFinancialStats> {
+  const dbRows = await Bun.sql<PaymentDbRow[]>`
+    SELECT tx_hash, payer_account, amount_usdc, paid_at
     FROM payments
-    WHERE provider_id = ${providerId} AND paid_at >= now() - interval '30 days'
+    WHERE provider_id = ${providerId}
+    ORDER BY paid_at DESC
+    LIMIT ${MAX_PAYMENTS_VERIFIED}
   `;
-  const [lifetime] = await Bun.sql<Array<{ count: string | number }>>`
-    SELECT COUNT(*) AS count FROM payments WHERE provider_id = ${providerId}
-  `;
-  const [latest] = await Bun.sql<Array<{ paid_at: Date | string }>>`
-    SELECT paid_at FROM payments WHERE provider_id = ${providerId} ORDER BY paid_at DESC LIMIT 1
-  `;
-
-  return {
-    volume30dUsdc: Number(agg30d?.volume ?? 0),
-    paymentCount30d: Number(agg30d?.count ?? 0),
-    uniquePayers30d: Number(agg30d?.unique_payers ?? 0),
-    lastPaymentAt: latest ? toIso(latest.paid_at) : null,
-    paymentCountLifetime: Number(lifetime?.count ?? 0),
-  };
+  const rows: PaymentRow[] = dbRows.map((row) => ({
+    txHash: row.tx_hash,
+    payerAccount: row.payer_account,
+    amountUsdc: Number(row.amount_usdc),
+    paidAt: toIso(row.paid_at),
+  }));
+  return summarizeVerifiedPayments(rows, ownerAccount, verifier);
 }
 
 /**
@@ -111,11 +117,17 @@ function getDisputeCount(_providerId: string): number {
   return 0;
 }
 
-export async function getProviderIntelligence(id: string): Promise<ProviderIntelligence | null> {
+export async function getProviderIntelligence(
+  id: string,
+  verifier: PaymentVerifier = defaultPaymentVerifier,
+): Promise<ProviderIntelligence | null> {
   const provider = await getStellarProviderById(id);
   if (!provider) return null;
 
-  const [kyb, financial] = await Promise.all([getKybStatus(id), getFinancialStats(id)]);
+  const [kyb, financial] = await Promise.all([
+    getKybStatus(id),
+    getFinancialStats(id, provider.ownerAccount, verifier),
+  ]);
   const disputeCount = getDisputeCount(id);
 
   const trustScore = computeTrustScore({
@@ -134,6 +146,8 @@ export async function getProviderIntelligence(id: string): Promise<ProviderIntel
       kybProvider: kyb.kybProvider,
       kybTier: kyb.kybTier,
       verifiedAt: kyb.verifiedAt,
+      // El único KYB disponible es el mock de `sources/kyb/mock.ts`.
+      demo: true,
     },
     financial: {
       volume30dUsdc: financial.volume30dUsdc,
@@ -169,10 +183,9 @@ export async function recommendStellarProviders(opts: RankOptions): Promise<Rank
 export async function getStatsOverview(): Promise<StatsOverview> {
   const providers = await listStellarProviders();
 
-  const verifiedFlags = await Promise.all(
-    providers.map(async (p) => (await getKybStatus(p.id)).status === "verified"),
-  );
-  const verifiedProviderCount = verifiedFlags.filter(Boolean).length;
+  // Solo existe KYB demo (mock): no se cuenta ningún provider como verificado
+  // real. Cuando haya SEP-12 real, contar aquí los no-demo en estado verified.
+  const verifiedProviderCount = 0;
 
   const [lifetime] = await Bun.sql<
     Array<{ volume: string | null; count: string | number }>
