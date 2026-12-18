@@ -3,6 +3,8 @@ export { x402Stellar } from "./server";
 export { x402Pay } from "./client";
 export { verifyUsdcPayment } from "./verify";
 export { createReplayCache, defaultReplayCache } from "./replay-cache";
+export { createChallengeStore, defaultChallengeStore } from "./challenge-store";
+export type { ChallengeStore, StoredChallenge } from "./challenge-store";
 export { logPaymentOnChain } from "./onchain-log";
 export { decideSponsorship } from "./sponsorship";
 export type {
