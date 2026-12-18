@@ -3,15 +3,15 @@ export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promis
 export async function fetchWithRetry(
   url: string,
   init: RequestInit = {},
-  opts: { retries?: number; timeoutMs?: number } = {}
+  opts: { retries?: number; timeoutMs?: number; fetchFn?: FetchLike } = {},
 ): Promise<Response> {
-  const { retries = 3, timeoutMs = 10_000 } = opts;
+  const { retries = 3, timeoutMs = 10_000, fetchFn = fetch } = opts;
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetch(url, { ...init, signal: controller.signal });
+      const res = await fetchFn(url, { ...init, signal: controller.signal });
       return res;
     } catch (err) {
       lastError = err;

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import type { StellarProvider } from "contracts";
+import type { ProviderAvailability, StellarProvider } from "contracts";
+import { AvailabilityBadge } from "./AvailabilityBadge";
 import { ScoreRing } from "./ScoreRing";
 
 const KYB_LABEL: Record<string, string> = {
@@ -18,9 +19,15 @@ type ProviderCardProps = {
   provider: StellarProvider;
   trustScore?: number;
   kybStatus?: "verified" | "pending" | "none";
+  availability?: ProviderAvailability;
 };
 
-export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardProps) {
+export function ProviderCard({
+  provider,
+  trustScore,
+  kybStatus,
+  availability,
+}: ProviderCardProps) {
   return (
     <Link
       href={`/providers/${provider.id.replace("/", "--")}`}
@@ -51,7 +58,15 @@ export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardPr
           >
             {provider.endpoint}
           </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 10, alignItems: "center" }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              marginTop: 10,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
             {provider.category && (
               <span
                 style={{
@@ -73,6 +88,7 @@ export function ProviderCard({ provider, trustScore, kybStatus }: ProviderCardPr
                 {KYB_LABEL[kybStatus]}
               </span>
             )}
+            {availability && <AvailabilityBadge availability={availability} />}
             {!provider.active && (
               <span style={{ fontSize: 11, color: "var(--danger)" }}>Inactivo</span>
             )}

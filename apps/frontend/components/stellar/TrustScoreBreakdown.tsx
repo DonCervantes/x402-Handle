@@ -7,6 +7,7 @@ const FACTOR_LABELS: Record<keyof TrustScore["components"], string> = {
   kyb: "KYB",
   claims: "Sin disputas",
   recency: "Actividad reciente",
+  availability: "Disponibilidad (probes)",
 };
 
 function Bar({ value, weight }: { value: number; weight: number }) {
@@ -25,7 +26,7 @@ function Bar({ value, weight }: { value: number; weight: number }) {
           style={{
             width: `${Math.round(value * 100)}%`,
             height: "100%",
-            background: "var(--mesh-blue)",
+            background: value === 0 ? "var(--danger)" : "var(--mesh-blue)",
           }}
         />
       </div>
@@ -37,18 +38,25 @@ function Bar({ value, weight }: { value: number; weight: number }) {
 }
 
 export function TrustScoreBreakdown({ trustScore }: { trustScore: TrustScore }) {
+  const mismatchPenalty = trustScore.challengeMismatchPenalty ?? 0;
+
   return (
     <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
       <ScoreRing score={trustScore.score} size={88} label="Trust Score" />
       <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
         {Object.entries(trustScore.components).map(([key, value]) => (
           <div key={key} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontSize: 12, color: "var(--text-2)", width: 130 }}>
+            <span style={{ fontSize: 12, color: "var(--text-2)", width: 150 }}>
               {FACTOR_LABELS[key as keyof TrustScore["components"]]}
             </span>
             <Bar value={value} weight={trustScore.weights[key as keyof TrustScore["weights"]]} />
           </div>
         ))}
+        {mismatchPenalty > 0 && (
+          <span style={{ fontSize: 11, color: "var(--danger)", marginTop: 4 }}>
+            Penalización dura por challenge mismatch: −{Math.round(mismatchPenalty * 100)} puntos
+          </span>
+        )}
         <span style={{ fontSize: 11, color: "var(--text-3)", marginTop: 4 }}>
           Calculado {new Date(trustScore.computedAt).toLocaleString()} — fórmula determinística,
           no ML.

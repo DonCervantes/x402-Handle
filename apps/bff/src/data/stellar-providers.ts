@@ -2,10 +2,22 @@
 // Postgres por apps/cli/indexer.ts) + KYB mock + Trust Score.
 // Deliberadamente separado del data layer legacy (EVM/Solana) en ./postgres-live
 // y ./analytics-source — son dominios distintos, no se mezclan.
-import type { ProviderIntelligence, StatsOverview, StellarProvider } from "contracts";
-import { computeTrustScore, rankProviders, type RankedProvider, type RankOptions } from "intelligence";
-import { kyb } from "sources";
+import type {
+  ProbeStatus,
+  ProviderAvailability,
+  ProviderIntelligence,
+  StatsOverview,
+  StellarProvider,
+} from "contracts";
+import {
+  computeTrustScore,
+  rankProviders,
+  type RankedProvider,
+  type RankOptions,
+} from "intelligence";
+import { kyb, probes } from "sources";
 const { getKybStatus } = kyb;
+const { DEFAULT_PROBE_WINDOW_HOURS, emptyProviderAvailability, summarizeProbes } = probes;
 
 type ProviderRow = {
   id: string;
@@ -111,11 +123,54 @@ function getDisputeCount(_providerId: string): number {
   return 0;
 }
 
+type ProbeRow = {
+  probed_at: Date | string;
+  status: ProbeStatus;
+  ok: boolean;
+  mismatch: boolean;
+  latency_ms: number | null;
+  http_status: number | null;
+};
+
+function probeWindowHours(): number {
+  const parsed = Number(process.env.PROBE_WINDOW_HOURS ?? DEFAULT_PROBE_WINDOW_HOURS);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_PROBE_WINDOW_HOURS;
+}
+
+export async function getProviderAvailability(
+  providerId: string,
+  windowHours: number = probeWindowHours(),
+): Promise<ProviderAvailability> {
+  const rows = await Bun.sql<ProbeRow[]>`
+    SELECT probed_at, status, ok, mismatch, latency_ms, http_status
+    FROM provider_probes
+    WHERE provider_id = ${providerId}
+      AND probed_at >= now() - make_interval(hours => ${Math.ceil(windowHours)}::int)
+    ORDER BY probed_at ASC
+  `;
+  if (rows.length === 0) return emptyProviderAvailability(windowHours);
+  return summarizeProbes(
+    rows.map((row) => ({
+      probedAt: toIso(row.probed_at),
+      status: row.status,
+      ok: Boolean(row.ok),
+      mismatch: Boolean(row.mismatch),
+      latencyMs: row.latency_ms === null ? null : Number(row.latency_ms),
+      httpStatus: row.http_status === null ? null : Number(row.http_status),
+    })),
+    { windowHours },
+  );
+}
+
 export async function getProviderIntelligence(id: string): Promise<ProviderIntelligence | null> {
   const provider = await getStellarProviderById(id);
   if (!provider) return null;
 
-  const [kyb, financial] = await Promise.all([getKybStatus(id), getFinancialStats(id)]);
+  const [kyb, financial, availability] = await Promise.all([
+    getKybStatus(id),
+    getFinancialStats(id),
+    getProviderAvailability(id),
+  ]);
   const disputeCount = getDisputeCount(id);
 
   const trustScore = computeTrustScore({
@@ -125,6 +180,11 @@ export async function getProviderIntelligence(id: string): Promise<ProviderIntel
     disputeCount,
     paymentCount: financial.paymentCountLifetime,
     lastPaymentAt: financial.lastPaymentAt ? new Date(financial.lastPaymentAt) : null,
+    availability: {
+      uptimeRatio: availability.uptimeRatio,
+      challengeMismatchCount: availability.challengeMismatchCount,
+      probeCount: availability.probeCount,
+    },
   });
 
   return {
@@ -141,6 +201,7 @@ export async function getProviderIntelligence(id: string): Promise<ProviderIntel
       uniquePayers30d: financial.uniquePayers30d,
       lastPaymentAt: financial.lastPaymentAt,
     },
+    availability,
     trustScore,
   };
 }
@@ -158,7 +219,10 @@ export async function recommendStellarProviders(opts: RankOptions): Promise<Rank
       return intelligence ? { provider, trustScore: intelligence.trustScore } : null;
     }),
   );
-  return rankProviders(candidates.filter((c): c is NonNullable<typeof c> => c !== null), opts);
+  return rankProviders(
+    candidates.filter((c): c is NonNullable<typeof c> => c !== null),
+    opts,
+  );
 }
 
 /**

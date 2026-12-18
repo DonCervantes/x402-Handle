@@ -33,6 +33,7 @@ export const TrustScoreComponentsSchema = z
     kyb: z.number().min(0).max(1),
     claims: z.number().min(0).max(1),
     recency: z.number().min(0).max(1),
+    availability: z.number().min(0).max(1),
   })
   .strict();
 
@@ -41,10 +42,11 @@ export type TrustScoreComponents = z.infer<typeof TrustScoreComponentsSchema>;
 export const TrustScoreWeightsSchema = z
   .object({
     age: z.literal(0.15),
-    volume: z.literal(0.3),
-    kyb: z.literal(0.3),
+    volume: z.literal(0.25),
+    kyb: z.literal(0.25),
     claims: z.literal(0.15),
     recency: z.literal(0.1),
+    availability: z.literal(0.1),
   })
   .strict();
 
@@ -53,11 +55,44 @@ export const TrustScoreSchema = z
     score: z.number().int().min(0).max(100),
     components: TrustScoreComponentsSchema,
     weights: TrustScoreWeightsSchema,
+    // Fracción 0-1 restada del score cuando hay un challenge mismatch.
+    challengeMismatchPenalty: z.number().min(0).max(1).optional(),
     computedAt: z.string().datetime(),
   })
   .strict();
 
 export type TrustScore = z.infer<typeof TrustScoreSchema>;
+
+export const ProbeStatusSchema = z.enum([
+  "ok",
+  "destination_mismatch",
+  "asset_mismatch",
+  "price_mismatch",
+  "invalid_challenge",
+  "http_error",
+  "network_error",
+  "blocked_url",
+]);
+export type ProbeStatus = z.infer<typeof ProbeStatusSchema>;
+
+export const ProviderAvailabilitySchema = z
+  .object({
+    windowHours: z.number().positive(),
+    probeCount: z.number().int().nonnegative(),
+    successCount: z.number().int().nonnegative(),
+    uptimeRatio: z.number().min(0).max(1),
+    p50LatencyMs: z.number().int().nonnegative().nullable(),
+    p95LatencyMs: z.number().int().nonnegative().nullable(),
+    challengeMismatchCount: z.number().int().nonnegative(),
+    lastProbeAt: z.string().datetime().nullable(),
+    lastSuccessAt: z.string().datetime().nullable(),
+    lastStatus: ProbeStatusSchema.nullable(),
+    lastHttpStatus: z.number().int().nullable(),
+    lastLatencyMs: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+export type ProviderAvailability = z.infer<typeof ProviderAvailabilitySchema>;
 
 export const ProviderIntelligenceSchema = z
   .object({
@@ -78,6 +113,7 @@ export const ProviderIntelligenceSchema = z
         lastPaymentAt: z.string().datetime().nullable(),
       })
       .strict(),
+    availability: ProviderAvailabilitySchema,
     trustScore: TrustScoreSchema,
   })
   .strict();
