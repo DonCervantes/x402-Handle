@@ -2,9 +2,10 @@
 
 import { useProviders } from "@/app/providers";
 
-export function DemoModeBanner() {
+export function DemoModeBanner({ fixtureMode = false }: { fixtureMode?: boolean }) {
   const { hydrated, demoOpted, optOutDemo } = useProviders();
-  if (!hydrated || !demoOpted) return null;
+  const showDemoOpted = hydrated && demoOpted;
+  if (!fixtureMode && !showDemoOpted) return null;
 
   const handleReset = () => {
     if (window.confirm("Reset demo data? Your own providers will be kept.")) {
@@ -29,22 +30,24 @@ export function DemoModeBanner() {
         color: "var(--text-2)",
       }}
     >
-      <span>Showing demo data</span>
-      <button
-        type="button"
-        onClick={handleReset}
-        style={{
-          background: "transparent",
-          border: "none",
-          color: "var(--teal)",
-          fontSize: 13,
-          fontWeight: 500,
-          cursor: "pointer",
-          padding: 0,
-        }}
-      >
-        Reset demo
-      </button>
+      <span>{fixtureMode ? "Showing demo data (fixtures)" : "Showing demo data"}</span>
+      {showDemoOpted ? (
+        <button
+          type="button"
+          onClick={handleReset}
+          style={{
+            background: "transparent",
+            border: "none",
+            color: "var(--teal)",
+            fontSize: 13,
+            fontWeight: 500,
+            cursor: "pointer",
+            padding: 0,
+          }}
+        >
+          Reset demo
+        </button>
+      ) : null}
     </div>
   );
 }

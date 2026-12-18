@@ -50,3 +50,7 @@ The policy is not to issue live CDP / Bitquery / RPC / SDK collector calls per u
 ## Read-only policy
 
 Demo endpoints accept GET only. Non-GET methods do not perform write operations and return an error response aligned with the read-only policy.
+
+## Analytics failure behaviour
+
+With `BFF_ANALYTICS_SOURCE=postgres`, a failed analytics preload fails closed: `GET /ready` and the analytics routes return `503` (`analyticsStatus: failed`) instead of silently serving fixtures. Set `ALLOW_FIXTURE_FALLBACK=true` to opt back into fixture fallback. Whenever fixtures are served, every BFF response carries the `x-data-mode: fixture` header and the frontend shows the demo-mode banner.

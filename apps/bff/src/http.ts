@@ -136,6 +136,24 @@ export const createBffHandler = (
 
   const setFallbackState = (promise: Promise<BffAnalyticsDataSource>, error: unknown) => {
     const message = error instanceof Error ? error.message : "Analytics preload failed.";
+    // Production (postgres analytics) must fail closed: never silently serve
+    // fixtures unless the operator explicitly opted in.
+    const isProductionAnalytics =
+      (process.env.BFF_ANALYTICS_SOURCE ?? "").trim().toLowerCase() === "postgres";
+    const allowFixtureFallback =
+      (process.env.ALLOW_FIXTURE_FALLBACK ?? "").trim().toLowerCase() === "true";
+    if (isProductionAnalytics && !allowFixtureFallback) {
+      console.error(
+        "Analytics preload failed; production analytics are unavailable (set ALLOW_FIXTURE_FALLBACK=true to serve fixtures).",
+        error,
+      );
+      analyticsState = {
+        status: "failed",
+        promise,
+        error: message,
+      };
+      return fixtureAnalyticsDataSource;
+    }
     console.error("Analytics preload failed; falling back to fixture analytics.", error);
     analyticsState = {
       status: "fallback",
@@ -246,7 +264,7 @@ export const createBffHandler = (
     }
   };
 
-  return async (request: Request, server?: RequestTimeoutController) => {
+  const handleRequest = async (request: Request, server?: RequestTimeoutController) => {
     const url = new URL(request.url);
     const path = normalizePath(url);
     const customerRoute = matchCustomerRoute(path);
@@ -532,5 +550,25 @@ export const createBffHandler = (
     }
 
     return notFound(path);
+  };
+
+  return async (request: Request, server?: RequestTimeoutController) => {
+    const response = await handleRequest(request, server);
+    // When fixtures are being served, mark every response so API clients and
+    // the UI can tell demo data apart from live data.
+    const servesFixtures =
+      analyticsState.status === "fallback" ||
+      (analyticsState.status === "ready" &&
+        (process.env.BFF_ANALYTICS_SOURCE ?? "").trim().toLowerCase() === "fixture");
+    if (servesFixtures && !response.headers.has("x-data-mode")) {
+      const headers = new Headers(response.headers);
+      headers.set("x-data-mode", "fixture");
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+    return response;
   };
 };

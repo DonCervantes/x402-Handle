@@ -338,7 +338,7 @@ describe("BFF routes", () => {
         commitHash: runtimeMetadata.commitHash,
         startedAt: runtimeMetadata.startedAt,
         memory: expect.any(Object),
-        analyticsStatus: "fallback",
+        analyticsStatus: "failed",
       });
       expectMemoryUsageBody(body.memory);
     } finally {
