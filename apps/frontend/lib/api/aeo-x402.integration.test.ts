@@ -66,7 +66,7 @@ const waitForReady = async (baseUrl: string, timeoutMs: number) => {
 beforeAll(async () => {
   const port = 33000 + Math.floor(Math.random() * 5000);
   const baseUrl = `http://localhost:${port}`;
-  proc = Bun.spawn(["bun", serverPath], {
+  proc = Bun.spawn([process.execPath, serverPath], {
     env: { ...process.env, PORT: String(port), BFF_ANALYTICS_SOURCE: "fixture" },
     stdout: "ignore",
     stderr: "ignore",
