@@ -58,4 +58,32 @@ describe("x402Stellar failed delivery refunds", () => {
       })
     );
   });
+
+  test("a handler 5xx response also includes the refund transaction", async () => {
+    submitUsdcRefund.mockClear();
+    const app = new Hono();
+    app.use(
+      "*",
+      x402Stellar({
+        destination: Keypair.random().publicKey(),
+        amountUsdc: "0.005",
+        network: "testnet",
+        refundPolicy: "auto",
+        refundSecret: "S_TEST_REFUND_SECRET",
+        replayCache: createReplayCache(),
+      })
+    );
+    app.get("/", (c) => c.json({ error: "upstream_unavailable" }, 503));
+
+    const response = await app.request("/", {
+      headers: { "X-PAYMENT": "another-verified-payment;memo=fl-original01" },
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(body.error).toBe("upstream_unavailable");
+    expect(body.delivery_failed).toBe(true);
+    expect(body.refund_tx).toBe("refund-transaction-hash");
+    expect(submitUsdcRefund).toHaveBeenCalledTimes(1);
+  });
 });
