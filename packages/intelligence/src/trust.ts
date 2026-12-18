@@ -1,23 +1,40 @@
 // Ticket 4.1 — Trust Score, fórmula determinística (TRD § 7 de docs/FLOVIA-STELLAR.md):
 //
-//   TrustScore = w1·age + w2·volume + w3·kyb + w4·claims + w5·recency
+//   TrustScore = w1·age + w2·volume + w3·kyb + w4·claims + w5·recency + w6·availability
 //
-//   age      = min(1, days_since_registered / 90)        w1 = 0.15
-//   volume   = min(1, log10(usdc_volume_30d + 1) / 4)     w2 = 0.30
-//   kyb      = 1.0 verified, 0.3 pending, 0 none          w3 = 0.30
-//   claims   = 1 - min(1, disputes / payments)            w4 = 0.15
-//   recency  = 1.0 si activo en 7d, 0.5 si 30d, 0 si más  w5 = 0.10
+//   age          = min(1, days_since_registered / 90)        w1 = 0.15
+//   volume       = min(1, log10(usdc_volume_30d + 1) / 4)    w2 = 0.25
+//   kyb          = 1.0 verified, 0.3 pending, 0 none          w3 = 0.25
+//   claims       = 1 - min(1, disputes / payments)            w4 = 0.15
+//   recency      = 1.0 si activo en 7d, 0.5 si 30d, 0 si más  w5 = 0.10
+//   availability = uptime de probes (0 si nunca se probó)     w6 = 0.10
 //
-//   Score final = round(100 · sum(pesos · factores))
+//   Un challenge mismatch (destination/asset/precio distinto al registry) es una
+//   penalización dura: availability = 0 y se resta CHALLENGE_MISMATCH_PENALTY.
+//
+//   Score final = round(100 · sum(pesos · factores) - penalización)
 import type { KybStatus, TrustScore, TrustScoreComponents } from "contracts";
 
 export const TRUST_SCORE_WEIGHTS = {
   age: 0.15,
-  volume: 0.3,
-  kyb: 0.3,
+  volume: 0.25,
+  kyb: 0.25,
   claims: 0.15,
   recency: 0.1,
+  availability: 0.1,
 } as const;
+
+/** Fracción 0-1 del score que se resta si el último probe detectó un mismatch. */
+export const CHALLENGE_MISMATCH_PENALTY = 0.5;
+
+export interface TrustScoreAvailabilityInput {
+  /** Proporción de probes exitosos (402 + challenge válido) en la ventana. */
+  uptimeRatio: number;
+  /** Cantidad de challenges que no coincidieron con el registry. */
+  challengeMismatchCount: number;
+  /** Opcional: 0 significa que todavía no hay evidencia de disponibilidad. */
+  probeCount?: number;
+}
 
 export interface TrustScoreInput {
   /** Fecha de registro del provider on-chain (created_at). */
@@ -31,6 +48,8 @@ export interface TrustScoreInput {
   paymentCount: number;
   /** Última vez que el provider tuvo un pago exitoso, o null si nunca. */
   lastPaymentAt: Date | null;
+  /** Resumen de probes de disponibilidad (opcional para compatibilidad). */
+  availability?: TrustScoreAvailabilityInput;
   /** Reloj inyectable para tests deterministas. */
   now?: Date;
 }
@@ -69,8 +88,22 @@ export function recencyFactor(lastPaymentAt: Date | null, now: Date): number {
   return 0;
 }
 
+export function availabilityFactor(input?: TrustScoreAvailabilityInput | null): number {
+  if (!input) return 0;
+  if (input.probeCount === 0) return 0;
+  if (!Number.isFinite(input.uptimeRatio)) return 0;
+  if (input.challengeMismatchCount > 0) return 0;
+  return clamp01(input.uptimeRatio);
+}
+
+export function challengeMismatchPenalty(input?: TrustScoreAvailabilityInput | null): number {
+  if (!input || input.challengeMismatchCount <= 0) return 0;
+  return CHALLENGE_MISMATCH_PENALTY;
+}
+
 export function computeTrustScore(input: TrustScoreInput): TrustScore {
   const now = input.now ?? new Date();
+  const availability = input.availability;
 
   const components: TrustScoreComponents = {
     age: ageFactor(input.registeredAt, now),
@@ -78,19 +111,23 @@ export function computeTrustScore(input: TrustScoreInput): TrustScore {
     kyb: kybFactor(input.kybStatus),
     claims: claimsFactor(input.disputeCount, input.paymentCount),
     recency: recencyFactor(input.lastPaymentAt, now),
+    availability: availabilityFactor(availability),
   };
 
+  const penalty = challengeMismatchPenalty(availability);
   const weightedSum =
     TRUST_SCORE_WEIGHTS.age * components.age +
     TRUST_SCORE_WEIGHTS.volume * components.volume +
     TRUST_SCORE_WEIGHTS.kyb * components.kyb +
     TRUST_SCORE_WEIGHTS.claims * components.claims +
-    TRUST_SCORE_WEIGHTS.recency * components.recency;
+    TRUST_SCORE_WEIGHTS.recency * components.recency +
+    TRUST_SCORE_WEIGHTS.availability * components.availability;
 
   return {
-    score: Math.round(100 * weightedSum),
+    score: Math.round(100 * clamp01(weightedSum - penalty)),
     components,
     weights: TRUST_SCORE_WEIGHTS,
+    challengeMismatchPenalty: penalty,
     computedAt: now.toISOString(),
   };
 }

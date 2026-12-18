@@ -23,8 +23,16 @@ function provider(overrides: Partial<StellarProvider> = {}): StellarProvider {
 function trustScore(score: number): TrustScore {
   return {
     score,
-    components: { age: 1, volume: 1, kyb: 1, claims: 1, recency: 1 },
-    weights: { age: 0.15, volume: 0.3, kyb: 0.3, claims: 0.15, recency: 0.1 },
+    components: { age: 1, volume: 1, kyb: 1, claims: 1, recency: 1, availability: 1 },
+    weights: {
+      age: 0.15,
+      volume: 0.25,
+      kyb: 0.25,
+      claims: 0.15,
+      recency: 0.1,
+      availability: 0.1,
+    },
+    challengeMismatchPenalty: 0,
     computedAt: "2026-06-30T00:00:00.000Z",
   };
 }
@@ -77,5 +85,22 @@ describe("rankProviders", () => {
     ]);
     expect(result[0].matchScore).toBeGreaterThanOrEqual(0);
     expect(result[0].matchScore).toBeLessThanOrEqual(1);
+  });
+
+  test("challenge mismatch es penalización dura y manda al provider al último lugar", () => {
+    const mismatched = {
+      ...trustScore(40),
+      components: { age: 1, volume: 1, kyb: 1, claims: 1, recency: 1, availability: 0 },
+      challengeMismatchPenalty: 0.5,
+    };
+    const result = rankProviders([
+      { provider: provider({ id: "mismatch" }), trustScore: mismatched },
+      { provider: provider({ id: "low-trust" }), trustScore: trustScore(10) },
+      { provider: provider({ id: "healthy" }), trustScore: trustScore(90) },
+    ]);
+    expect(result.map((r) => r.provider.id)).toEqual(["healthy", "low-trust", "mismatch"]);
+    const bad = result.find((r) => r.provider.id === "mismatch")!;
+    expect(bad.matchScore).toBe(0);
+    expect(bad.reasons).toContain("challenge_mismatch");
   });
 });

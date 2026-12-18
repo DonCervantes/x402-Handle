@@ -44,7 +44,9 @@ function categoryMatch(providerCategory: string | null, category?: string): numb
 
 /**
  * Rankea providers activos por match score descendente. Providers inactivos
- * se excluyen siempre — un agente no debería ni considerarlos.
+ * se excluyen siempre — un agente no debería ni considerarlos. Un provider con
+ * challenge mismatch (penalización dura en el Trust Score) queda en el fondo:
+ * su matchScore se fuerza a 0 y se ordena después de los providers sanos.
  */
 export function rankProviders(
   candidates: RankCandidate[],
@@ -53,14 +55,17 @@ export function rankProviders(
   return candidates
     .filter((c) => c.provider.active)
     .map((c) => {
+      const mismatch = (c.trustScore.challengeMismatchPenalty ?? 0) > 0;
       const trustNorm = c.trustScore.score / 100;
       const price = priceFit(c.provider.priceUsdc, opts.maxPriceUsdc);
       const category = categoryMatch(c.provider.category, opts.category);
 
-      const matchScore =
+      const rawMatch =
         WEIGHTS.trust * trustNorm + WEIGHTS.price * price + WEIGHTS.category * category;
+      const matchScore = mismatch ? 0 : Math.max(0, Math.min(1, rawMatch));
 
       const reasons: string[] = [];
+      if (mismatch) reasons.push("challenge_mismatch");
       if (c.trustScore.score >= 80) reasons.push("high_trust_score");
       if (opts.maxPriceUsdc !== undefined && c.provider.priceUsdc <= opts.maxPriceUsdc) {
         reasons.push("within_budget");
@@ -72,7 +77,12 @@ export function rankProviders(
         trustScore: c.trustScore.score,
         matchScore,
         reasons,
+        __mismatch: mismatch,
       };
     })
-    .sort((a, b) => b.matchScore - a.matchScore);
+    .sort((a, b) => {
+      if (a.__mismatch !== b.__mismatch) return a.__mismatch ? 1 : -1;
+      return b.matchScore - a.matchScore;
+    })
+    .map(({ __mismatch, ...ranked }) => ranked);
 }
