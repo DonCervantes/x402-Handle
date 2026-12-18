@@ -26,18 +26,16 @@ describe("volumeFactor", () => {
 });
 
 describe("kybFactor", () => {
-  test("verified → 1.0", () => expect(kybFactor("verified")).toBe(1.0));
-  test("pending → 0.3", () => expect(kybFactor("pending")).toBe(0.3));
-  test("none → 0", () => expect(kybFactor("none")).toBe(0));
+  test("KYB demo (mock) no aporta puntos: verified/0", () => expect(kybFactor("verified")).toBe(0));
+  test("KYB demo (mock) no aporta puntos: pending/0", () => expect(kybFactor("pending")).toBe(0));
+  test("none/0", () => expect(kybFactor("none")).toBe(0));
 });
 
 describe("claimsFactor", () => {
-  test("sin pagos → 0 (sin historial, sin señal)", () => expect(claimsFactor(0, 0)).toBe(0));
-  test("sin disputas → 1", () => expect(claimsFactor(0, 100)).toBe(1));
-  test("mitad de pagos disputados → 0.5", () => expect(claimsFactor(5, 10)).toBe(0.5));
-  test("todos los pagos disputados → 0", () => expect(claimsFactor(10, 10)).toBe(0));
-  test("más disputas que pagos (dato inconsistente) → clamp a 0", () =>
-    expect(claimsFactor(15, 10)).toBe(0));
+  test("neutral 0.5 aunque no haya pagos ni disputas", () => expect(claimsFactor(0, 0)).toBe(0.5));
+  test("neutral 0.5 con pagos y sin disputas", () => expect(claimsFactor(0, 100)).toBe(0.5));
+  test("neutral 0.5 con disputas (no existe sistema de disputas)", () => expect(claimsFactor(5, 10)).toBe(0.5));
+  test("neutral 0.5 con datos inconsistentes", () => expect(claimsFactor(15, 10)).toBe(0.5));
 });
 
 describe("recencyFactor", () => {
@@ -62,7 +60,10 @@ describe("computeTrustScore", () => {
       lastPaymentAt: null,
       now: NOW,
     });
-    expect(result.score).toBe(0);
+    // age 0, volume 0, kyb demo 0, claims neutral 0.5 (peso 0.15), recency 0
+    expect(result.components.claims).toBe(0.5);
+    expect(result.components.kyb).toBe(0);
+    expect(result.score).toBe(8);
   });
 
   test("provider ideal: viejo, alto volumen, KYB verified, sin disputas, activo hoy → score alto", () => {
@@ -75,8 +76,8 @@ describe("computeTrustScore", () => {
       lastPaymentAt: daysAgo(0),
       now: NOW,
     });
-    expect(result.score).toBeGreaterThanOrEqual(95);
-    expect(result.score).toBeLessThanOrEqual(100);
+    // 100 * (0.15 + 0.30 + 0 + 0.15*0.5 + 0.10) = 62.5 (float: 62) — KYB demo no puntúa
+    expect(result.score).toBe(62);
   });
 
   test("componentes y pesos quedan persistidos en el resultado para auditabilidad", () => {
@@ -91,12 +92,13 @@ describe("computeTrustScore", () => {
     });
     expect(result.components.age).toBeCloseTo(0.5, 5);
     expect(result.components.volume).toBeCloseTo(0.5, 5);
-    expect(result.components.kyb).toBe(0.3);
-    expect(result.components.claims).toBe(0.9);
+    expect(result.components.kyb).toBe(0);
+    expect(result.components.claims).toBe(0.5);
     expect(result.components.recency).toBe(0.5);
     expect(result.weights.volume).toBe(0.3);
     // 100 * (0.15*0.5 + 0.30*0.5 + 0.30*0.3 + 0.15*0.9 + 0.10*0.5) = 50 → round = 50
-    expect(result.score).toBe(50);
+    // 100 * (0.15*0.5 + 0.30*0.5 + 0 + 0.15*0.5 + 0.10*0.5) = 35 -> round = 35
+    expect(result.score).toBe(35);
   });
 
   test("score siempre es un entero entre 0 y 100", () => {
