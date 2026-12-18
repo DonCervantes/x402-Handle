@@ -9,36 +9,18 @@
  * Requiere en .env: REGISTRY_CONTRACT_ID, SOROBAN_RPC_URL, DATABASE_URL.
  */
 import { stellar } from "sources";
+import {
+  syncEvents,
+  type IndexerEventPage,
+  type IndexerHandlers,
+  type IndexerStore,
+  type RawPaymentLog,
+  type RawProvider,
+} from "./indexer-core";
 
-const CONTRACT_ID = process.env.REGISTRY_CONTRACT_ID;
-if (!CONTRACT_ID) {
-  console.error("Missing REGISTRY_CONTRACT_ID in .env");
-  process.exit(1);
-}
+const CONTRACT_ID = process.env.REGISTRY_CONTRACT_ID ?? "";
 
 const POLL_LIMIT = 1000;
-
-type RawProvider = {
-  id: bigint;
-  owner: string;
-  name: string;
-  endpoint: string;
-  price_stroops: bigint;
-  payment_token: string;
-  category: string;
-  created_at: bigint;
-  updated_at: bigint;
-  active: boolean;
-};
-
-type RawPaymentLog = {
-  id: bigint;
-  provider_id: bigint;
-  payer: string;
-  amount: bigint;
-  tx_hash: Uint8Array;
-  timestamp: bigint;
-};
 
 function providerRowId(providerId: bigint): string {
   return `${CONTRACT_ID}/${providerId}`;
@@ -52,14 +34,10 @@ function tsToIso(unixSeconds: bigint): string {
   return new Date(Number(unixSeconds) * 1000).toISOString();
 }
 
-async function getLastLedger(): Promise<number> {
-  const rows =
-    await Bun.sql`SELECT value FROM indexer_state WHERE key = 'last_ledger'`;
+async function getLastLedger(): Promise<number | null> {
+  const rows = await Bun.sql`SELECT value FROM indexer_state WHERE key = 'last_ledger'`;
   if (rows.length > 0) return Number(rows[0].value);
-  // Primer arranque: arrancar ~30 min antes del último ledger para no
-  // depender de conocer el ledger exacto del deploy.
-  const latest = await stellar.getLatestLedger();
-  return Math.max(latest - 6000, 1);
+  return null;
 }
 
 async function setLastLedger(ledger: number): Promise<void> {
@@ -90,6 +68,18 @@ async function upsertProvider(p: RawProvider, ledgerClosedAt: string): Promise<v
   `;
 }
 
+async function setProviderActive(
+  providerId: bigint,
+  active: boolean,
+  ledgerClosedAt: string,
+): Promise<void> {
+  await Bun.sql`
+    UPDATE providers
+    SET active = ${active}, last_seen_at = ${ledgerClosedAt}
+    WHERE id = ${providerRowId(providerId)}
+  `;
+}
+
 async function upsertPayment(log: RawPaymentLog, ledger: number): Promise<void> {
   const txHashHex = Buffer.from(log.tx_hash).toString("hex");
   await Bun.sql`
@@ -103,51 +93,44 @@ async function upsertPayment(log: RawPaymentLog, ledger: number): Promise<void> 
   `;
 }
 
+const store: IndexerStore = {
+  getLastLedger,
+  setLastLedger,
+  getLatestLedger: () => stellar.getLatestLedger(),
+  getEvents: (opts): Promise<IndexerEventPage> => stellar.getContractEventsPage(opts),
+};
+
+const handlers: IndexerHandlers = {
+  onProvider: upsertProvider,
+  onProviderActive: setProviderActive,
+  onPayment: upsertPayment,
+};
+
 async function runOnce(): Promise<{ ledger: number; providers: number; payments: number }> {
-  const fromLedger = await getLastLedger();
-  const events = await stellar.getContractEvents({
-    contractId: CONTRACT_ID!,
-    fromLedger,
+  return await syncEvents(store, handlers, {
+    contractId: CONTRACT_ID,
     limit: POLL_LIMIT,
   });
-
-  let providerCount = 0;
-  let paymentCount = 0;
-  let maxLedger = fromLedger;
-
-  for (const ev of events) {
-    const kind = ev.topics?.[1];
-    if (kind === "prov_reg" || kind === "prov_upd") {
-      await upsertProvider(ev.value as RawProvider, ev.timestamp);
-      providerCount++;
-    } else if (kind === "pay_log") {
-      await upsertPayment(ev.value as RawPaymentLog, ev.ledger);
-      paymentCount++;
-    }
-    if (ev.ledger > maxLedger) maxLedger = ev.ledger;
-  }
-
-  // Avanzar al menos al ledger actual + 1 para no re-pedir lo ya visto,
-  // incluso si no hubo eventos nuevos.
-  const latest = await stellar.getLatestLedger();
-  const nextFrom = Math.max(maxLedger + 1, fromLedger, Math.min(latest, fromLedger));
-  await setLastLedger(events.length > 0 ? maxLedger + 1 : Math.max(fromLedger, latest - 1));
-
-  return { ledger: nextFrom, providers: providerCount, payments: paymentCount };
 }
 
 async function main(): Promise<void> {
+  if (!CONTRACT_ID) {
+    console.error("Missing REGISTRY_CONTRACT_ID in .env");
+    process.exit(1);
+  }
   const watch = process.argv.includes("--watch");
   do {
     const result = await runOnce();
     console.log(
-      `[indexer] ledger=${result.ledger} providers_seen=${result.providers} payments_seen=${result.payments}`
+      `[indexer] ledger=${result.ledger} providers_seen=${result.providers} payments_seen=${result.payments}`,
     );
     if (watch) await new Promise((r) => setTimeout(r, 5000));
   } while (watch);
 }
 
-main().catch((err) => {
-  console.error("[indexer] fatal:", err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error("[indexer] fatal:", err);
+    process.exit(1);
+  });
+}

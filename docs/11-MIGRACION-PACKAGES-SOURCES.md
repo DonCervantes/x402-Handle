@@ -398,6 +398,17 @@ export async function querySep12Anchor(opts: {
 }
 ```
 
+SSRF hardening (issue #197): `querySep12Anchor` only accepts `https:` URLs
+whose exact hostname is listed in `SEP12_ANCHOR_ALLOWED_HOSTS` (comma-separated,
+see `.env.example`; empty denies all). It resolves the hostname and rejects
+loopback, private, link-local, CGNAT, multicast and reserved IPv4/IPv6 answers
+(including IPv4-mapped IPv6), disables redirects, applies a request timeout,
+and caps the response body at 1 MB. Example:
+
+```sh
+SEP12_ANCHOR_ALLOWED_HOSTS=api.anchor.example,testanchor.example
+```
+
 ---
 
 ## 9. Actualizar `packages/sources/index.ts`
