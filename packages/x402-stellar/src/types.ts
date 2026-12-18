@@ -63,5 +63,13 @@ export type VerifyFailureReason =
   | "horizon_error";
 
 export type VerifyResult =
-  | { ok: true; payer: string; amount: string; txHash: string; memo: string }
+  | {
+      ok: true;
+      payer: string;
+      amount: string;
+      txHash: string;
+      memo: string;
+      /** Tx-level source account; may differ from payer in fee-sponsored transactions. */
+      txSourceAccount?: string;
+    }
   | { ok: false; reason: VerifyFailureReason; detail?: string };
