@@ -1,5 +1,4 @@
 import {
-  Account,
   Asset,
   BASE_FEE,
   Horizon,
@@ -9,6 +8,7 @@ import {
   Operation,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
+import type { Account } from "@stellar/stellar-sdk";
 
 const HORIZON_URLS = {
   testnet: "https://horizon-testnet.stellar.org",
