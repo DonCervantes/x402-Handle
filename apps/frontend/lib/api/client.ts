@@ -167,6 +167,19 @@ export type StellarHealth = {
   registryContractId: string | null;
 };
 
+export async function getBffDataMode(): Promise<"fixture" | "live"> {
+  try {
+    const response = await fetch(`${bffBaseUrl()}/health`, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(SNAPSHOT_FETCH_TIMEOUT_MS),
+    });
+    return response.headers.get("x-data-mode") === "fixture" ? "fixture" : "live";
+  } catch {
+    return "live";
+  }
+}
+
 export async function getStellarProviders(): Promise<StellarProvider[]> {
   return validateStellarProviderListResponse(await bffFetch<unknown>("/stellar/providers"));
 }

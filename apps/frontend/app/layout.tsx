@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { ProvidersContextProvider } from "./providers";
+import { DemoModeBanner } from "@/components/setup/DemoModeBanner";
+import { getBffDataMode } from "@/lib/api/client";
 import "./globals.css";
 
 const geist = Geist({
@@ -73,10 +75,15 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const bffDataMode = await getBffDataMode();
+
   return (
     <html lang="en" className={`${geist.variable} ${geistMono.variable} ${spaceGrotesk.variable}`}>
       <body>
-        <ProvidersContextProvider>{children}</ProvidersContextProvider>
+        <ProvidersContextProvider>
+          <DemoModeBanner fixtureMode={bffDataMode === "fixture"} />
+          {children}
+        </ProvidersContextProvider>
         <Analytics />
       </body>
     </html>
