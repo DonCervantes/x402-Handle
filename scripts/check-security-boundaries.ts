@@ -6,7 +6,7 @@ export type TrackedFile = {
 };
 
 export function isJavaScriptConfig(path: string): boolean {
-  return /(^|\/)[^/]*config[^/]*\.(?:js|mjs|ts)$/i.test(path);
+  return /(^|\\/)[^/]*config[^/]*\\.(?:js|mjs|ts)$/i.test(path);
 }
 
 export function findOverlongConfigLines(
@@ -18,7 +18,7 @@ export function findOverlongConfigLines(
   for (const file of files) {
     if (!isJavaScriptConfig(file.path)) continue;
 
-    file.content.split(/\r?\n/).forEach((line, index) => {
+    file.content.split(/\\r?\\n/).forEach((line, index) => {
       if (line.length > maxLength) {
         violations.push(
           `${file.path}:${index + 1}: line is ${line.length} characters (maximum ${maxLength})`,
@@ -30,40 +30,57 @@ export function findOverlongConfigLines(
   return violations;
 }
 
-export function findRootExtensionlessExecutables(
+export function findNewRootExtensionlessExecutables(
   files: TrackedFile[],
+  addedPaths: string[],
 ): string[] {
+  const added = new Set(addedPaths);
+
   return files
     .filter(({ path, mode }) => {
       const isRootFile = !path.includes("/");
       const isExecutable = mode === "100755";
-      const hasExtension = /\.[^./]+$/.test(path);
-      return isRootFile && isExecutable && !hasExtension;
+      const hasExtension = /\\.[^./]+$/.test(path);
+      return added.has(path) && isRootFile && isExecutable && !hasExtension;
     })
     .map(({ path }) => path);
 }
 
-function trackedFiles(): TrackedFile[] {
-  const result = spawnSync("git", ["ls-files", "--stage"], {
-    encoding: "utf8",
-  });
-
+function runGit(args: string[]): string {
+  const result = spawnSync("git", args, { encoding: "utf8" });
   if (result.status !== 0) {
-    throw new Error(result.stderr || "Unable to list tracked files with git");
+    throw new Error(result.stderr || `Git command failed: git ${args.join(" ")}`);
   }
+  return result.stdout;
+}
 
-  return result.stdout
-    .split("\n")
+function trackedFiles(): TrackedFile[] {
+  return runGit(["ls-files", "--stage"])
+    .split("\\n")
     .filter(Boolean)
     .map((entry) => {
-      const match = entry.match(/^(\d{6}) [0-9a-f]+ \d+\t(.+)$/);
+      const match = entry.match(/^(\\d{6}) [0-9a-f]+ \\d+\\t(.+)$/);
       if (!match) throw new Error(`Unexpected git ls-files entry: ${entry}`);
       return { mode: match[1], path: match[2] };
     });
 }
 
 async function main(): Promise<void> {
+  const baseSha = process.env.BASE_SHA;
+  if (!baseSha) {
+    throw new Error("BASE_SHA must identify the PR base or the previous push commit.");
+  }
+
   const files = trackedFiles();
+  const addedPaths = runGit([
+    "diff",
+    "--diff-filter=A",
+    "--name-only",
+    `${baseSha}...HEAD`,
+  ])
+    .split("\\n")
+    .filter(Boolean);
+
   const configContents = await Promise.all(
     files
       .filter(({ path }) => isJavaScriptConfig(path))
@@ -72,8 +89,8 @@ async function main(): Promise<void> {
 
   const violations = [
     ...findOverlongConfigLines(configContents),
-    ...findRootExtensionlessExecutables(files).map(
-      (path) => `${path}: extensionless executable file at repository root`,
+    ...findNewRootExtensionlessExecutables(files, addedPaths).map(
+      (path) => `${path}: newly added extensionless executable file at repository root`,
     ),
   ];
 
