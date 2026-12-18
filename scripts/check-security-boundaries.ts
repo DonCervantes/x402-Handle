@@ -6,7 +6,7 @@ export type TrackedFile = {
 };
 
 export function isJavaScriptConfig(path: string): boolean {
-  return /(^|\\/)[^/]*config[^/]*\\.(?:js|mjs|ts)$/i.test(path);
+  return /(^|\/)[^/]*config[^/]*\.(?:js|mjs|ts)$/i.test(path);
 }
 
 export function findOverlongConfigLines(
@@ -18,7 +18,7 @@ export function findOverlongConfigLines(
   for (const file of files) {
     if (!isJavaScriptConfig(file.path)) continue;
 
-    file.content.split(/\\r?\\n/).forEach((line, index) => {
+    file.content.split(/\r?\n/).forEach((line, index) => {
       if (line.length > maxLength) {
         violations.push(
           `${file.path}:${index + 1}: line is ${line.length} characters (maximum ${maxLength})`,
@@ -40,7 +40,7 @@ export function findNewRootExtensionlessExecutables(
     .filter(({ path, mode }) => {
       const isRootFile = !path.includes("/");
       const isExecutable = mode === "100755";
-      const hasExtension = /\\.[^./]+$/.test(path);
+      const hasExtension = /\.[^./]+$/.test(path);
       return added.has(path) && isRootFile && isExecutable && !hasExtension;
     })
     .map(({ path }) => path);
@@ -56,10 +56,10 @@ function runGit(args: string[]): string {
 
 function trackedFiles(): TrackedFile[] {
   return runGit(["ls-files", "--stage"])
-    .split("\\n")
+    .split("\n")
     .filter(Boolean)
     .map((entry) => {
-      const match = entry.match(/^(\\d{6}) [0-9a-f]+ \\d+\\t(.+)$/);
+      const match = entry.match(/^(\d{6}) [0-9a-f]+ \d+\t(.+)$/);
       if (!match) throw new Error(`Unexpected git ls-files entry: ${entry}`);
       return { mode: match[1], path: match[2] };
     });
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     "--name-only",
     `${baseSha}...HEAD`,
   ])
-    .split("\\n")
+    .split("\n")
     .filter(Boolean);
 
   const configContents = await Promise.all(
