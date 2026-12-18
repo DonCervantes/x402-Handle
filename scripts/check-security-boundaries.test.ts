@@ -22,7 +22,7 @@ describe("JavaScript config detection", () => {
 describe("overlong config lines", () => {
   test("rejects lines longer than 1,000 characters in config files", () => {
     const violations = findOverlongConfigLines([
-      { path: "postcss.config.mjs", content: `ok\\n${"x".repeat(1001)}` },
+      { path: "postcss.config.mjs", content: `ok\n${"x".repeat(1001)}` },
       { path: "src/index.ts", content: "x".repeat(2000) },
     ]);
 
