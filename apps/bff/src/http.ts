@@ -37,6 +37,7 @@ import {
 } from "./http/routes";
 import { handleShowcaseRoute, showcaseRoutes } from "./showcase";
 import { getStellarHealth } from "./data/stellar-health";
+import { type ProviderHealthService, createProviderHealthService } from "./data/provider-health";
 import { runPlaygroundPayment } from "./data/stellar-playground";
 import {
   getProviderIntelligence,
@@ -121,6 +122,7 @@ export const createBffHandler = (
   llmService: BffLlmService | null = resolveBffLlmService(),
   runtimeMetadata: BffRuntimeMetadata = resolveBffRuntimeMetadata(),
   x402Store: X402DiscoveryStore = createX402DiscoveryStore(),
+  providerHealth: ProviderHealthService = createProviderHealthService(),
 ) => {
   let analyticsState: AnalyticsLoadState;
 
@@ -259,6 +261,9 @@ export const createBffHandler = (
     }
     if (request.method === "GET" && path === "/stellar/providers") {
       return cachedJson(await listStellarProviders());
+    }
+    if (request.method === "GET" && path === "/stellar/providers/health") {
+      return json(await providerHealth.getHealth());
     }
     if (request.method === "GET" && stellarProviderRoute) {
       if (stellarProviderRoute.kind === "detail") {

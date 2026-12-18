@@ -56,8 +56,18 @@ import {
 } from "./route-analytics";
 import type { AeoDiscovery } from "./aeo";
 import { AeoDiscoverySchema } from "./aeo";
-import type { ProviderIntelligence, StatsOverview, StellarProvider } from "./stellar-provider";
-import { ProviderIntelligenceSchema, StatsOverviewSchema, StellarProviderSchema } from "./stellar-provider";
+import type {
+  ProviderIntelligence,
+  StatsOverview,
+  StellarProvider,
+  StellarProviderHealthResponse,
+} from "./stellar-provider";
+import {
+  ProviderIntelligenceSchema,
+  StatsOverviewSchema,
+  StellarProviderHealthResponseSchema,
+  StellarProviderSchema,
+} from "./stellar-provider";
 import { z } from "zod";
 import type {
   PhaseBCustomerProfileResponse,
@@ -146,3 +156,7 @@ export const validateProviderIntelligenceResponse = (value: unknown): ProviderIn
 
 export const validateStatsOverviewResponse = (value: unknown): StatsOverview =>
   StatsOverviewSchema.parse(value);
+
+export const validateStellarProviderHealthResponse = (
+  value: unknown,
+): StellarProviderHealthResponse => StellarProviderHealthResponseSchema.parse(value);

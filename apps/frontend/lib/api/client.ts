@@ -6,6 +6,7 @@ import {
   type RouteAnalyticsSummaryResponse,
   type StatsOverview,
   type StellarProvider,
+  type StellarProviderHealthResponse,
   type WalletUsageGraphResponse,
   validateAeoDiscoveryResponse,
   validatePhaseBCustomerListResponse,
@@ -17,6 +18,7 @@ import {
   validateRouteAnalyticsSankeyResponse,
   validateRouteAnalyticsSummaryResponse,
   validateStatsOverviewResponse,
+  validateStellarProviderHealthResponse,
   validateStellarProviderListResponse,
   validateStellarProviderResponse,
 } from "contracts";
@@ -208,6 +210,21 @@ export async function getStellarProviderIntelligence(
 
 export async function getStellarHealth(): Promise<StellarHealth> {
   return bffFetch<StellarHealth>("/stellar/health");
+}
+
+export async function getStellarProviderHealth(): Promise<StellarProviderHealthResponse | null> {
+  const response = await fetch(`${bffBaseUrl()}/stellar/providers/health`, {
+    next: { revalidate: SNAPSHOT_REVALIDATE_SECONDS },
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(SNAPSHOT_FETCH_TIMEOUT_MS),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(
+      `Data request failed: ${response.status} ${response.statusText} (/stellar/providers/health)`,
+    );
+  }
+  return validateStellarProviderHealthResponse(await response.json());
 }
 
 export async function getStatsOverview(): Promise<StatsOverview> {
