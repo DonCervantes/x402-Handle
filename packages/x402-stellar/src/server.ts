@@ -18,6 +18,7 @@ import {
 } from "./types";
 import { verifyUsdcPayment } from "./verify";
 import { defaultReplayCache, type ReplayCache } from "./replay-cache";
+import { submitUsdcRefund } from "./refund";
 
 const USDC_ISSUERS = {
   testnet: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
@@ -40,6 +41,11 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
   const cache = opts.replayCache ?? defaultReplayCache;
   const ttl = opts.challengeTtlSec ?? 300;
   const issuer = opts.usdcIssuer ?? USDC_ISSUERS[opts.network];
+  const refundPolicy = opts.refundPolicy ?? "none";
+
+  if (refundPolicy === "auto" && !opts.refundSecret) {
+    throw new Error('x402Stellar: refundSecret is required when refundPolicy is "auto".');
+  }
 
   return async (c: Context, next) => {
     // Si hay pathPattern y no matchea, dejar pasar libre
@@ -141,13 +147,100 @@ export function x402Stellar(opts: X402StellarMiddlewareOpts): MiddlewareHandler 
     }
 
     // Adjuntar info del pago al contexto por si el handler quiere usarla
-    c.set("x402Payment" as any, {
+    const verifiedPayment = {
       txHash: result.txHash,
       payer: result.payer,
       amount: result.amount,
       memo: result.memo,
-    });
+    };
+    c.set("x402Payment" as any, verifiedPayment);
 
-    await next();
+    try {
+      await next();
+    } catch (err) {
+      console.error("[x402-stellar] protected handler failed after payment:", err);
+      const refund = await createRefundOutcome(opts, verifiedPayment, issuer);
+      return c.json({
+        error: "delivery_failed",
+        detail: "The protected handler failed after payment verification.",
+        ...refund,
+      }, 500);
+    }
+
+    if (c.res.status >= 500) {
+      await addRefundOutcomeToResponse(c, opts, verifiedPayment, issuer);
+    }
   };
+}
+
+
+interface VerifiedPayment {
+  txHash: string;
+  payer: string;
+  amount: string;
+  memo: string;
+}
+
+async function createRefundOutcome(
+  opts: X402StellarMiddlewareOpts,
+  payment: VerifiedPayment,
+  issuer: string,
+): Promise<{ refund_status: "none" | "manual" | "refunded" | "refund_failed"; refund_tx: string | null }> {
+  const policy = opts.refundPolicy ?? "none";
+  if (policy === "none") return { refund_status: "none", refund_tx: null };
+  if (policy === "manual") return { refund_status: "manual", refund_tx: null };
+
+  try {
+    const refundTx = await submitUsdcRefund({
+      refundSecret: opts.refundSecret!,
+      payer: payment.payer,
+      amountUsdc: payment.amount,
+      usdcIssuer: issuer,
+      memo: payment.memo,
+      network: opts.network,
+      horizonUrl: opts.refundHorizonUrl ?? opts.horizonUrl,
+    });
+    return { refund_status: "refunded", refund_tx: refundTx };
+  } catch (err) {
+    console.error("[x402-stellar] automatic refund failed:", err);
+    return { refund_status: "refund_failed", refund_tx: null };
+  }
+}
+
+async function addRefundOutcomeToResponse(
+  c: Context,
+  opts: X402StellarMiddlewareOpts,
+  payment: VerifiedPayment,
+  issuer: string,
+): Promise<void> {
+  const response = c.res;
+  const rawBody = await response.clone().text();
+  let originalBody: unknown = rawBody;
+  if (response.headers.get("content-type")?.includes("application/json")) {
+    try {
+      originalBody = JSON.parse(rawBody);
+    } catch {
+      originalBody = rawBody;
+    }
+  }
+
+  const refund = await createRefundOutcome(opts, payment, issuer);
+  const failure = {
+    delivery_failed: true,
+    ...refund,
+  };
+  const body =
+    originalBody !== null && typeof originalBody === "object" && !Array.isArray(originalBody)
+      ? { ...(originalBody as Record<string, unknown>), ...failure }
+      : { error: "delivery_failed", detail: originalBody, ...failure };
+
+  const headers = new Headers(response.headers);
+  headers.set("content-type", "application/json; charset=UTF-8");
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  c.res = new Response(JSON.stringify(body), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
