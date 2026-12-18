@@ -11,7 +11,9 @@ import type {
   FloviaOpts,
   RankedStellarProvider,
   RecommendOpts,
+  X402PayFn,
 } from "./types";
+import { AgentSessionCache } from "./sessions";
 
 export type {
   DiscoverAndCallOpts,
@@ -19,7 +21,10 @@ export type {
   FloviaOpts,
   RankedStellarProvider,
   RecommendOpts,
+  X402PayFn,
 } from "./types";
+export { AgentSessionCache, isSessionUsable } from "./sessions";
+export type { AgentSessionState } from "./sessions";
 
 const DEFAULT_BFF_URL = "http://localhost:3001";
 
@@ -28,6 +33,8 @@ export class Flovia {
   private readonly network: "testnet" | "public";
   private readonly bffUrl: string;
   private readonly maxAmountUsdc?: number;
+  private readonly payFn: X402PayFn;
+  private readonly sessions = new AgentSessionCache();
 
   constructor(opts: FloviaOpts) {
     if (!opts.secret) throw new Error("Flovia: missing 'secret' (agent Stellar seed, S...)");
@@ -35,6 +42,7 @@ export class Flovia {
     this.network = opts.network ?? "testnet";
     this.bffUrl = (opts.bffUrl ?? DEFAULT_BFF_URL).replace(/\/$/, "");
     this.maxAmountUsdc = opts.maxAmountUsdc;
+    this.payFn = opts.payFn ?? x402Pay;
   }
 
   /** Catálogo completo de providers registrados en el registry Soroban. */
@@ -64,12 +72,20 @@ export class Flovia {
     for (const [key, value] of Object.entries(payload ?? {})) {
       url.searchParams.set(key, String(value));
     }
-    const result = await x402Pay({
+    const sessionKey = provider.id ?? provider.endpoint;
+    const cached = this.sessions.get(sessionKey);
+    const result = await this.payFn({
       url: url.toString(),
       agentSecret: this.secret,
       network: this.network,
       maxAmountUsdc: this.maxAmountUsdc,
+      ...(cached ? { sessionId: cached.id } : {}),
     });
+    if (result.session) {
+      this.sessions.set(sessionKey, result.session);
+    } else if (cached) {
+      this.sessions.delete(sessionKey);
+    }
     if (result.response.status !== 200) {
       throw new Error(
         `Flovia.pay: el provider respondió ${result.response.status} tras el pago x402`,

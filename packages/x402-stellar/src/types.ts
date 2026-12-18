@@ -6,6 +6,13 @@ export const X402_VERSION = "x402-stellar-1";
 /**
  * Challenge enviado en el body de un 402 response.
  */
+export const X402SessionOfferSchema = z.object({
+  amount: z.string(),
+  maxCalls: z.number().int().positive().optional(),
+  windowSec: z.number().int().positive().optional(),
+});
+export type X402SessionOffer = z.infer<typeof X402SessionOfferSchema>;
+
 export const X402ChallengeSchema = z.object({
   version: z.literal(X402_VERSION),
   network: z.enum(["testnet", "public"]),
@@ -17,8 +24,24 @@ export const X402ChallengeSchema = z.object({
   destination: z.string().regex(/^G[A-Z2-7]{55}$/),
   memo: z.string().min(1).max(28),             // memo Stellar (28 bytes max)
   expires_at: z.string().datetime(),
+  session: X402SessionOfferSchema.optional(),
 });
 export type X402Challenge = z.infer<typeof X402ChallengeSchema>;
+
+/**
+ * Paid session advertised by a provider: one settlement covers maxCalls
+ * and/or windowSec seconds for one USDC amount.
+ */
+export interface X402SessionConfig {
+  /** Maximum calls covered by one settlement (including the paying call). */
+  maxCalls?: number;
+  /** Session lifetime in seconds after activation. Defaults to challengeTtlSec. */
+  windowSec?: number;
+  /** One-time USDC price of the session. Defaults to amountUsdc. */
+  amountUsdc?: string;
+  /** Scope key binding the session. Defaults to the request path. */
+  scope?: string;
+}
 
 /**
  * Configuración del middleware en el servidor.
@@ -39,12 +62,18 @@ export interface X402ServerConfig {
     payer: string;
     amount: string;
     memo: string;
+    sessionId?: string;
   }) => Promise<void> | void;
   /**
    * Si está presente, el middleware sólo acepta requests cuyo path
    * matchee este pattern (regex). Útil para mezclar endpoints pagos y libres.
    */
   pathPattern?: RegExp;
+  /**
+   * Optional paid session offer: one settlement covers N calls and/or a time
+   * window. Session ids are server-issued challenge memos (never client ids).
+   */
+  session?: X402SessionConfig;
 }
 
 /**
@@ -60,6 +89,10 @@ export type VerifyFailureReason =
   | "underpayment"
   | "already_consumed"
   | "challenge_expired"
+  | "session_not_found"
+  | "session_expired"
+  | "session_scope_mismatch"
+  | "session_exhausted"
   | "horizon_error";
 
 export type VerifyResult =

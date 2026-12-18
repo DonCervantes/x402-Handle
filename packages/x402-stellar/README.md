@@ -56,6 +56,35 @@ const data = await x402Pay({
 });
 ```
 
+## Payment sessions (#136/#165)
+
+A provider can sell one settlement that covers `maxCalls` calls and/or a `windowSec`
+time window for one USDC amount:
+
+```ts
+app.use(
+  "/api/*",
+  x402Stellar({
+    destination,
+    amountUsdc: "0.005",
+    network: "testnet",
+    session: { maxCalls: 10, windowSec: 300, amountUsdc: "0.02" },
+  }),
+);
+```
+
+The 402 challenge carries a server-issued `memo` (also the session id) and a
+`session: { amount, maxCalls, windowSec }` offer. Paying that challenge activates
+the session for the issued scope (request path unless `session.scope` is set);
+later requests reuse it with `X-PAYMENT-SESSION: <sessionId>` and no new payment.
+Responses with an active session include `X-PAYMENT-SESSION`,
+`X-PAYMENT-SESSION-EXPIRES-AT`, and `X-PAYMENT-SESSION-REMAINING` headers.
+Expired, exhausted, wrong-scope, or unknown sessions get a fresh 402 challenge
+(`session_expired`, `session_exhausted`, `session_scope_mismatch`,
+`session_not_found`); forged ids that were never issued by the server are
+rejected with `challenge_expired`. The agent SDK caches and reuses sessions per
+provider until the cap or expiry, then automatically requests a new one.
+
 ## Sponsored Stellar fees (Testnet-only, opt-in)
 
 Agents normally need XLM to submit a USDC payment because Stellar transaction fees are paid in XLM. This package exposes a policy decision helper for a provider or HANDLE sponsor, but it intentionally does **not** submit or sign fee-bump transactions automatically.
