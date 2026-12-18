@@ -17,15 +17,29 @@ import {
   cachedJson,
   forbidden,
   llmFailed,
+  llmQuotaExceeded,
   llmUnavailable,
   methodNotAllowed,
   notFound,
+  originNotAllowed,
+  rateLimited,
   unauthorized,
   workflowIntentFailed,
   workflowIntentNoCandidateSessions,
   workflowIntentReady,
   workflowIntentUnavailable,
 } from "./http/responses";
+import {
+  LlmDailyQuota,
+  TtlCache,
+  createPerMinuteRateLimiter,
+  estimateLlmTokens,
+  extractApiKey,
+  extractClientIp,
+  parseAllowedOrigins,
+  parseNonNegativeInteger,
+  timingSafeStringEqual,
+} from "./http/security";
 import {
   AEO_X402_REFRESH_PATH,
   STELLAR_PLAYGROUND_PAY_PATH,
@@ -77,6 +91,26 @@ type AnalyticsLoadState =
       dataSource?: undefined;
       error: string;
     };
+
+const PAY_ROUTES = new Set([
+  STELLAR_PLAYGROUND_PAY_PATH,
+  "/showcase/stripe-mpp/pay",
+  "/showcase/solana-mpp/pay",
+]);
+
+const DEFAULT_RATE_LIMIT_PAY_PER_MINUTE = 30;
+const DEFAULT_RATE_LIMIT_LLM_PER_MINUTE = 20;
+const DEFAULT_RATE_LIMIT_REFRESH_PER_MINUTE = 10;
+const DEFAULT_LLM_DAILY_CALL_LIMIT = 100;
+const DEFAULT_LLM_DAILY_TOKEN_LIMIT = 200_000;
+const DEFAULT_LLM_RESPONSE_CACHE_TTL_MS = 300_000;
+
+type UpsellExplanationResult = Awaited<
+  ReturnType<BffLlmService["generateUpsellExplanation"]>
+>;
+type WorkflowIntentResult = Awaited<
+  ReturnType<BffLlmService["generateWorkflowIntentExplanation"]>
+>;
 
 const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,40}$/i;
 
@@ -185,6 +219,56 @@ export const createBffHandler = (
 
   void preloadAnalytics();
 
+  const allowedOrigins = parseAllowedOrigins(process.env.BFF_CORS_ALLOWED_ORIGINS);
+  const payRateLimiter = createPerMinuteRateLimiter(
+    parseNonNegativeInteger(
+      process.env.BFF_RATE_LIMIT_PAY_PER_MINUTE,
+      DEFAULT_RATE_LIMIT_PAY_PER_MINUTE,
+    ),
+  );
+  const llmRateLimiter = createPerMinuteRateLimiter(
+    parseNonNegativeInteger(
+      process.env.BFF_RATE_LIMIT_LLM_PER_MINUTE,
+      DEFAULT_RATE_LIMIT_LLM_PER_MINUTE,
+    ),
+  );
+  const refreshRateLimiter = createPerMinuteRateLimiter(
+    parseNonNegativeInteger(
+      process.env.BFF_RATE_LIMIT_REFRESH_PER_MINUTE,
+      DEFAULT_RATE_LIMIT_REFRESH_PER_MINUTE,
+    ),
+  );
+  const llmApiKey = process.env.BFF_LLM_API_KEY?.trim() ?? "";
+  const llmDailyQuota = new LlmDailyQuota({
+    maxCalls: parseNonNegativeInteger(
+      process.env.BFF_LLM_DAILY_CALL_LIMIT,
+      DEFAULT_LLM_DAILY_CALL_LIMIT,
+    ),
+    maxTokens: parseNonNegativeInteger(
+      process.env.BFF_LLM_DAILY_TOKEN_LIMIT,
+      DEFAULT_LLM_DAILY_TOKEN_LIMIT,
+    ),
+  });
+  const llmResponseCacheTtlMs = parseNonNegativeInteger(
+    process.env.BFF_LLM_RESPONSE_CACHE_TTL_MS,
+    DEFAULT_LLM_RESPONSE_CACHE_TTL_MS,
+  );
+  const llmUpsellCache = new TtlCache<UpsellExplanationResult>();
+  const llmWorkflowCache = new TtlCache<WorkflowIntentResult>();
+
+  const withCors = (response: Response, headers: Record<string, string>): Response => {
+    if (Object.keys(headers).length === 0) return response;
+    const merged = new Headers(response.headers);
+    for (const [key, value] of Object.entries(headers)) {
+      merged.set(key, value);
+    }
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: merged,
+    });
+  };
+
   const getReadyDataSource = () => {
     if (analyticsState.status === "ready" || analyticsState.status === "fallback") {
       return analyticsState.dataSource;
@@ -246,7 +330,7 @@ export const createBffHandler = (
     }
   };
 
-  return async (request: Request, server?: RequestTimeoutController) => {
+  const routeRequest = async (request: Request, server?: RequestTimeoutController) => {
     const url = new URL(request.url);
     const path = normalizePath(url);
     const customerRoute = matchCustomerRoute(path);
@@ -457,14 +541,28 @@ export const createBffHandler = (
         return notFound(path);
       }
 
+      const cacheKey = `upsell:${normalizedAddress}`;
+      const cached = llmUpsellCache.get(cacheKey);
+      if (cached) {
+        return json(cached);
+      }
+
       if (!llmService) {
         return llmUnavailable();
+      }
+
+      if (!llmDailyQuota.canStartCall()) {
+        return llmQuotaExceeded();
       }
 
       try {
         // QVAC may need to download and load a local model on the first request.
         server?.timeout(request, 0);
-        return json(await llmService.generateUpsellExplanation(metrics));
+        llmDailyQuota.recordCall();
+        const result = await llmService.generateUpsellExplanation(metrics);
+        llmDailyQuota.recordTokens(estimateLlmTokens(result));
+        llmUpsellCache.set(cacheKey, result, llmResponseCacheTtlMs);
+        return json(result);
       } catch (error) {
         if (error instanceof BffLlmUnavailableError) {
           return llmUnavailable();
@@ -497,17 +595,36 @@ export const createBffHandler = (
       const unavailableResponse = () =>
         workflowIntentUnavailable({ address: normalizedAddress, profile, selection, input });
 
+      const cacheKey = `workflow:${normalizedAddress}`;
+      const cached = llmWorkflowCache.get(cacheKey);
+      if (cached) {
+        return workflowIntentReady({
+          address: normalizedAddress,
+          profile,
+          selection,
+          input,
+          result: cached,
+        });
+      }
+
       if (!llmService) {
         return unavailableResponse();
       }
 
+      if (!llmDailyQuota.canStartCall()) {
+        return llmQuotaExceeded();
+      }
+
       try {
         server?.timeout(request, 0);
+        llmDailyQuota.recordCall();
         const result = await llmService.generateWorkflowIntentExplanation({
           address: normalizedAddress,
           sourceGeneratedAt: profile.generatedAt,
           input,
         });
+        llmDailyQuota.recordTokens(estimateLlmTokens(result));
+        llmWorkflowCache.set(cacheKey, result, llmResponseCacheTtlMs);
 
         return workflowIntentReady({
           address: normalizedAddress,
@@ -532,5 +649,64 @@ export const createBffHandler = (
     }
 
     return notFound(path);
+  };
+
+  return async (request: Request, server?: RequestTimeoutController): Promise<Response> => {
+    const path = normalizePath(new URL(request.url));
+    const customerRoute = matchCustomerRoute(path);
+    const llmRoute = customerRoute !== null && path.includes("/llm/");
+    const corsProtected =
+      request.method === "POST" || request.method === "OPTIONS" || llmRoute;
+    const origin = request.headers.get("origin");
+    const corsHeaders: Record<string, string> = {};
+
+    if (corsProtected && origin) {
+      if (!allowedOrigins.has(origin)) {
+        return originNotAllowed();
+      }
+      corsHeaders["access-control-allow-origin"] = origin;
+      corsHeaders.vary = "Origin";
+    }
+
+    if (request.method === "OPTIONS" && corsProtected) {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...corsHeaders,
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers":
+            request.headers.get("access-control-request-headers") ??
+            "Content-Type, Authorization, X-API-Key",
+          "access-control-max-age": "600",
+        },
+      });
+    }
+
+    const clientIp = extractClientIp(request);
+    const rateLimiter =
+      request.method === "POST" && PAY_ROUTES.has(path)
+        ? payRateLimiter
+        : llmRoute
+          ? llmRateLimiter
+          : request.method === "POST" && path === AEO_X402_REFRESH_PATH
+            ? refreshRateLimiter
+            : null;
+
+    if (rateLimiter) {
+      const decision = rateLimiter.consume(clientIp);
+      if (!decision.allowed) {
+        return withCors(rateLimited(decision.retryAfterSeconds), corsHeaders);
+      }
+    }
+
+    if (llmRoute && request.method === "GET") {
+      const provided = extractApiKey(request);
+      if (!llmApiKey || !provided || !timingSafeStringEqual(provided, llmApiKey)) {
+        return withCors(unauthorized("Missing or invalid LLM API key."), corsHeaders);
+      }
+    }
+
+    const response = await routeRequest(request, server);
+    return withCors(response, corsHeaders);
   };
 };

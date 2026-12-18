@@ -56,6 +56,28 @@ export const unauthorized = (message = "Missing or invalid authorization.") =>
 export const forbidden = (message = "Forbidden.") =>
   json({ error: "forbidden", message }, { status: 403 });
 
+export const originNotAllowed = () =>
+  json(
+    {
+      error: "cors_origin_not_allowed",
+      message: "Origin is not allowed by the CORS allowlist.",
+    },
+    { status: 403 },
+  );
+
+export const rateLimited = (retryAfterSeconds: number) =>
+  json(
+    {
+      error: "rate_limited",
+      message: "Too many requests. Retry later.",
+      retryAfterSeconds,
+    },
+    { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
+  );
+
+export const llmQuotaExceeded = (message = "Daily LLM call or token quota exceeded.") =>
+  json({ error: "llm_quota_exceeded", message }, { status: 429 });
+
 export const analyticsLoading = () =>
   json(
     {
