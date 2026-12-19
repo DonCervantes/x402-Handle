@@ -1,7 +1,8 @@
 // Ticket 3.6 — loguea un pago verificado en el registry on-chain (Soroban).
 // Llamado opcionalmente desde server.ts después de verificar un pago x402.
-// log_payment no requiere auth on-chain (ver contracts/soroban-registry):
-// la protección es por tx_hash único, así que cualquier cuenta puede firmar.
+// log_payment exige la firma del owner del provider o de un logger allowlisted
+// por el admin (ver contracts/soroban-registry). El firmante se pasa como
+// `caller`; el contrato valida la autorización y la unicidad de `tx_hash`.
 
 import {
   rpc,
@@ -43,6 +44,7 @@ export async function logPaymentOnChain(
     .addOperation(
       contract.call(
         "log_payment",
+        nativeToScVal(Address.fromString(caller.publicKey()), { type: "address" }),
         nativeToScVal(opts.providerId, { type: "u64" }),
         nativeToScVal(Address.fromString(payment.payer), { type: "address" }),
         nativeToScVal(amountStroops, { type: "u64" }),
