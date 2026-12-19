@@ -20,6 +20,39 @@ use soroban_sdk::{
     symbol_short, vec, Address, BytesN, Env, String, Symbol, Vec,
 };
 
+// ───────────────────────────── Constants
+
+/// Approximate number of ledgers closed per day (~5 seconds per ledger).
+pub const DAY_IN_LEDGERS: u32 = 17_280;
+
+/// Threshold (in ledgers) below which instance storage TTL is extended (~7 days).
+pub const INSTANCE_TTL_THRESHOLD: u32 = 7 * DAY_IN_LEDGERS;
+
+/// Target TTL (in ledgers) when extending instance storage (~30 days).
+pub const INSTANCE_TTL_BUMP: u32 = 30 * DAY_IN_LEDGERS;
+
+/// Threshold (in ledgers) below which persistent entry TTL is extended (~30 days).
+pub const PERSISTENT_TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
+
+/// Target TTL (in ledgers) when extending persistent entries (~90 days).
+pub const PERSISTENT_TTL_BUMP: u32 = 90 * DAY_IN_LEDGERS;
+
+/// Maximum number of IDs that may be queried in a single paginated call
+/// (`list_providers` / `list_payments`).
+pub const MAX_PAGE_SIZE: u64 = 100;
+
+fn bump_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_BUMP);
+}
+
+fn bump_persistent(env: &Env, key: &DataKey) {
+    env.storage()
+        .persistent()
+        .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_BUMP);
+}
+
 // ───────────────────────────── Errors
 
 #[contracterror]
@@ -90,13 +123,17 @@ impl FloviaRegistry {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::ProviderCounter, &0u64);
         env.storage().instance().set(&DataKey::PaymentCounter, &0u64);
+        bump_instance(&env);
     }
 
     pub fn admin(env: Env) -> Address {
-        env.storage()
+        let admin = env
+            .storage()
             .instance()
             .get(&DataKey::Admin)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::NotInitialized))
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotInitialized));
+        bump_instance(&env);
+        admin
     }
 
     // ─── Provider management ───────────────────────────────────
@@ -141,8 +178,11 @@ impl FloviaRegistry {
             active: true,
         };
 
-        env.storage().persistent().set(&DataKey::Provider(counter), &provider);
+        let provider_key = DataKey::Provider(counter);
+        env.storage().persistent().set(&provider_key, &provider);
+        bump_persistent(&env, &provider_key);
         env.storage().instance().set(&DataKey::ProviderCounter, &counter);
+        bump_instance(&env);
 
         env.events().publish(
             (symbol_short!("registry"), symbol_short!("prov_reg"), counter),
@@ -160,10 +200,11 @@ impl FloviaRegistry {
         endpoint: String,
         metadata_hash: BytesN<32>,
     ) {
+        let provider_key = DataKey::Provider(provider_id);
         let mut p: Provider = env
             .storage()
             .persistent()
-            .get(&DataKey::Provider(provider_id))
+            .get(&provider_key)
             .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
 
         p.owner.require_auth();
@@ -173,7 +214,9 @@ impl FloviaRegistry {
         p.metadata_hash = metadata_hash;
         p.updated_at = env.ledger().timestamp();
 
-        env.storage().persistent().set(&DataKey::Provider(provider_id), &p);
+        env.storage().persistent().set(&provider_key, &p);
+        bump_persistent(&env, &provider_key);
+        bump_instance(&env);
 
         env.events().publish(
             (symbol_short!("registry"), symbol_short!("prov_upd"), provider_id),
@@ -183,10 +226,11 @@ impl FloviaRegistry {
 
     /// Marca como inactivo. Requiere firma del owner.
     pub fn deactivate(env: Env, provider_id: u64) {
+        let provider_key = DataKey::Provider(provider_id);
         let mut p: Provider = env
             .storage()
             .persistent()
-            .get(&DataKey::Provider(provider_id))
+            .get(&provider_key)
             .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
 
         p.owner.require_auth();
@@ -194,7 +238,9 @@ impl FloviaRegistry {
         p.active = false;
         p.updated_at = env.ledger().timestamp();
 
-        env.storage().persistent().set(&DataKey::Provider(provider_id), &p);
+        env.storage().persistent().set(&provider_key, &p);
+        bump_persistent(&env, &provider_key);
+        bump_instance(&env);
 
         env.events().publish(
             (symbol_short!("registry"), symbol_short!("prov_off"), provider_id),
@@ -204,10 +250,11 @@ impl FloviaRegistry {
 
     /// Reactiva un provider previamente desactivado. Requiere firma del owner.
     pub fn activate(env: Env, provider_id: u64) {
+        let provider_key = DataKey::Provider(provider_id);
         let mut p: Provider = env
             .storage()
             .persistent()
-            .get(&DataKey::Provider(provider_id))
+            .get(&provider_key)
             .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
 
         p.owner.require_auth();
@@ -215,7 +262,9 @@ impl FloviaRegistry {
         p.active = true;
         p.updated_at = env.ledger().timestamp();
 
-        env.storage().persistent().set(&DataKey::Provider(provider_id), &p);
+        env.storage().persistent().set(&provider_key, &p);
+        bump_persistent(&env, &provider_key);
+        bump_instance(&env);
 
         env.events().publish(
             (symbol_short!("registry"), symbol_short!("prov_on"), provider_id),
@@ -226,33 +275,44 @@ impl FloviaRegistry {
     // ─── Reads ──────────────────────────────────────────────────
 
     pub fn get_provider(env: Env, provider_id: u64) -> Provider {
-        env.storage()
+        let provider_key = DataKey::Provider(provider_id);
+        let provider = env
+            .storage()
             .persistent()
-            .get(&DataKey::Provider(provider_id))
-            .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound))
+            .get(&provider_key)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
+        bump_persistent(&env, &provider_key);
+        bump_instance(&env);
+        provider
     }
 
     pub fn provider_count(env: Env) -> u64 {
-        env.storage()
+        let count = env
+            .storage()
             .instance()
             .get(&DataKey::ProviderCounter)
-            .unwrap_or(0)
+            .unwrap_or(0);
+        bump_instance(&env);
+        count
     }
 
     /// Devuelve los providers en rango [from_id, to_id] (inclusive).
     /// Si un id no existe, se omite. Pensado para paginación desde el indexer.
     pub fn list_providers(env: Env, from_id: u64, to_id: u64) -> Vec<Provider> {
-        if from_id == 0 || to_id < from_id {
+        if from_id == 0 || to_id < from_id || (to_id - from_id) >= MAX_PAGE_SIZE {
             panic_with_error!(&env, Error::InvalidArgument);
         }
+        bump_instance(&env);
         let mut out: Vec<Provider> = vec![&env];
         let mut id = from_id;
         while id <= to_id {
+            let key = DataKey::Provider(id);
             if let Some(p) = env
                 .storage()
                 .persistent()
-                .get::<DataKey, Provider>(&DataKey::Provider(id))
+                .get::<DataKey, Provider>(&key)
             {
+                bump_persistent(&env, &key);
                 out.push_back(p);
             }
             id += 1;
@@ -273,11 +333,13 @@ impl FloviaRegistry {
         tx_hash: BytesN<32>,
     ) -> u64 {
         // El provider debe existir
+        let provider_key = DataKey::Provider(provider_id);
         let provider: Provider = env
             .storage()
             .persistent()
-            .get(&DataKey::Provider(provider_id))
+            .get(&provider_key)
             .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
+        bump_persistent(&env, &provider_key);
 
         // Replay protection
         let consumed_key = DataKey::TxConsumed(tx_hash.clone());
@@ -301,9 +363,13 @@ impl FloviaRegistry {
             timestamp: env.ledger().timestamp(),
         };
 
-        env.storage().persistent().set(&DataKey::Payment(counter), &log);
+        let payment_key = DataKey::Payment(counter);
+        env.storage().persistent().set(&payment_key, &log);
+        bump_persistent(&env, &payment_key);
         env.storage().persistent().set(&consumed_key, &true);
+        bump_persistent(&env, &consumed_key);
         env.storage().instance().set(&DataKey::PaymentCounter, &counter);
+        bump_instance(&env);
 
         env.events().publish(
             (symbol_short!("registry"), symbol_short!("pay_log"), provider_id),
@@ -317,17 +383,25 @@ impl FloviaRegistry {
     }
 
     pub fn get_payment(env: Env, payment_id: u64) -> PaymentLog {
-        env.storage()
+        let payment_key = DataKey::Payment(payment_id);
+        let payment = env
+            .storage()
             .persistent()
-            .get(&DataKey::Payment(payment_id))
-            .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound))
+            .get(&payment_key)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
+        bump_persistent(&env, &payment_key);
+        bump_instance(&env);
+        payment
     }
 
     pub fn payment_count(env: Env) -> u64 {
-        env.storage()
+        let count = env
+            .storage()
             .instance()
             .get(&DataKey::PaymentCounter)
-            .unwrap_or(0)
+            .unwrap_or(0);
+        bump_instance(&env);
+        count
     }
 
     /// Lista pagos en rango [from_id, to_id] filtrados por provider_id.
@@ -338,17 +412,20 @@ impl FloviaRegistry {
         from_id: u64,
         to_id: u64,
     ) -> Vec<PaymentLog> {
-        if from_id == 0 || to_id < from_id {
+        if from_id == 0 || to_id < from_id || (to_id - from_id) >= MAX_PAGE_SIZE {
             panic_with_error!(&env, Error::InvalidArgument);
         }
+        bump_instance(&env);
         let mut out: Vec<PaymentLog> = vec![&env];
         let mut id = from_id;
         while id <= to_id {
+            let key = DataKey::Payment(id);
             if let Some(p) = env
                 .storage()
                 .persistent()
-                .get::<DataKey, PaymentLog>(&DataKey::Payment(id))
+                .get::<DataKey, PaymentLog>(&key)
             {
+                bump_persistent(&env, &key);
                 if p.provider_id == provider_id {
                     out.push_back(p);
                 }
@@ -514,5 +591,97 @@ mod test {
         );
         let p = client.get_provider(&id);
         assert_eq!(p.created_at, 1_700_000_000);
+    }
+
+    #[test]
+    fn list_providers_enforces_max_page_size() {
+        let (_env, client, _) = setup();
+
+        // Exactly MAX_PAGE_SIZE (100 IDs: 1..=100) is allowed
+        let ok = client.try_list_providers(&1, &MAX_PAGE_SIZE);
+        assert!(ok.is_ok());
+
+        // MAX_PAGE_SIZE + 1 (101 IDs: 1..=101) must fail with InvalidArgument
+        let err = client.try_list_providers(&1, &(MAX_PAGE_SIZE + 1));
+        assert_eq!(
+            err,
+            Err(Ok(soroban_sdk::Error::from_contract_error(
+                Error::InvalidArgument as u32
+            )))
+        );
+    }
+
+    #[test]
+    fn list_payments_enforces_max_page_size() {
+        let (_env, client, _) = setup();
+
+        // Exactly MAX_PAGE_SIZE (100 IDs: 1..=100) is allowed
+        let ok = client.try_list_payments(&1, &1, &MAX_PAGE_SIZE);
+        assert!(ok.is_ok());
+
+        // MAX_PAGE_SIZE + 1 (101 IDs: 1..=101) must fail with InvalidArgument
+        let err = client.try_list_payments(&1, &1, &(MAX_PAGE_SIZE + 1));
+        assert_eq!(
+            err,
+            Err(Ok(soroban_sdk::Error::from_contract_error(
+                Error::InvalidArgument as u32
+            )))
+        );
+    }
+
+    #[test]
+    fn ttl_bumped_on_writes_and_reads_keeps_entries_alive() {
+        let (env, client, admin) = setup();
+        let owner = Address::generate(&env);
+        let payer = Address::generate(&env);
+        let token = Address::generate(&env);
+        let meta = BytesN::from_array(&env, &[3u8; 32]);
+
+        let provider_id = client.register_provider(
+            &owner,
+            &String::from_str(&env, "TTL Oracle"),
+            &String::from_str(&env, "https://ttl.example.com"),
+            &100u64,
+            &token,
+            &meta,
+            &Symbol::new(&env, "fx"),
+        );
+
+        let tx_hash = BytesN::from_array(&env, &[42u8; 32]);
+        let payment_id = client.log_payment(&provider_id, &payer, &100u64, &tx_hash);
+
+        // Advance in 25-day steps (past INSTANCE_TTL_THRESHOLD each time) across 75 days
+        // (past PERSISTENT_TTL_THRESHOLD and well past the original 30-day INSTANCE_TTL_BUMP).
+        let step = 25 * DAY_IN_LEDGERS;
+        for _ in 0..3 {
+            env.ledger().with_mut(|li| {
+                li.sequence_number += step;
+            });
+            assert_eq!(client.admin(), admin);
+            assert_eq!(client.provider_count(), 1);
+            assert_eq!(client.payment_count(), 1);
+            assert_eq!(client.get_provider(&provider_id).id, provider_id);
+            assert_eq!(client.get_payment(&payment_id).id, payment_id);
+        }
+
+        // At 75 days elapsed (past PERSISTENT_TTL_THRESHOLD), TxConsumed is still alive
+        // and rejects replay of the same tx_hash.
+        let dup = client.try_log_payment(&provider_id, &payer, &100u64, &tx_hash);
+        assert_eq!(
+            dup,
+            Err(Ok(soroban_sdk::Error::from_contract_error(
+                Error::PaymentAlreadyLogged as u32
+            )))
+        );
+
+        // Advance another 25 days (100 days total > initial 90-day PERSISTENT_TTL_BUMP).
+        // Because get_provider / get_payment bumped persistent TTL on read at day 75,
+        // both entries remain readable.
+        env.ledger().with_mut(|li| {
+            li.sequence_number += step;
+        });
+        assert_eq!(client.get_provider(&provider_id).id, provider_id);
+        assert_eq!(client.get_payment(&payment_id).id, payment_id);
+        assert_eq!(client.admin(), admin);
     }
 }
