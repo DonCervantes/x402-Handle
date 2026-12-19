@@ -28,3 +28,16 @@ jobs:
 
       - name: Check formatting
         run: bun run format:check
+
+  contract:
+    name: Soroban contract
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts/soroban-registry
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run registry tests
+        run: cargo test --locked
