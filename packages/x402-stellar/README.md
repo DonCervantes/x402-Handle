@@ -11,10 +11,13 @@ Un endpoint protegido devuelve `402 Payment Required` con un challenge (destino,
 ```
 src/
 ├── types.ts        # esquemas Zod del protocolo
-├── server.ts       # middleware estilo Hono/Express
+├── core.ts         # handleX402 framework-agnostic (challenge/verify/replay)
+├── server.ts       # adapter Hono (subpath ./hono)
+├── adapters/       # adapters Express, Fastify y Next.js App Router
+├── cli/init.ts     # `handle init` — scaffold de .env + snippet del middleware
 ├── client.ts       # helper para agentes (paga + reintenta)
 ├── verify.ts       # verificación on-chain (consulta Horizon)
-└── replay-cache.ts # idempotencia por tx_hash
+└── replay-store.ts # idempotencia atómica y durable por tx_hash
 ```
 
 ## Instalación (en el monorepo)
@@ -33,6 +36,9 @@ app.use(
     destination: process.env.PROVIDER_ACCOUNT!,      // G...
     amountUsdc: "0.005",
     network: "testnet",
+    // durable en producción (Postgres ON CONFLICT DO NOTHING, sin TTL);
+    // en dev/test cae al store en memoria, que rechaza NODE_ENV=production
+    replayStore: await resolveReplayStore(process.env),
     onPaymentVerified: async ({ txHash, payer }) => {
       // opcional: log_payment al contrato Soroban
     },
@@ -73,11 +79,41 @@ Before adding a signer/submitter, the integration must:
 
 Use `decideSponsorship` as the deterministic policy layer; transaction construction, authorization, persistence, and metrics belong to the deployment-specific sponsor service.
 
+## Adapters por framework
+
+El protocolo vive en `createX402Core` (`handleX402(input) → outcome`), y cada
+framework usa un adapter fino con la misma configuración:
+
+```ts
+import { x402Express } from "@flovia/x402-stellar/express";   // app.use("/api/*", ...)
+import { x402Fastify } from "@flovia/x402-stellar/fastify";   // addHook("preHandler", ...)
+import { withX402 } from "@flovia/x402-stellar/next";         // export const GET = withX402(handler, opts)
+import { x402Stellar } from "@flovia/x402-stellar/hono";      // app.use("/api/*", ...)
+```
+
+Cada adapter corre la misma suite de conformance (challenge 402, pago válido,
+replay, memo expirado) — ver `tests/conformance.ts` y `tests/adapter-*.test.ts`.
+Ejemplos completos por framework: [docs/x402-adapters.md](../../docs/x402-adapters.md).
+
+## Provider onboarding (`handle init`)
+
+```bash
+bun run handle:init <hono|express|fastify|next>
+```
+
+Scafroldea las variables requeridas en `.env` sin pisar valores existentes e
+imprime el snippet del middleware para el framework elegido.
+
 ## Decisiones clave
 
 - **Sólo USDC.** Multi-asset queda para v2.
 - **Memo único** por challenge: garantiza idempotencia.
-- **Replay protection** local con TTL de 24h por defecto.
+- **Replay protection** durable y atómica: el middleware reserva el tx hash
+  (`consume`) antes de llamar a Horizon y lo libera (`release`) sólo si la
+  verificación falla. El store Postgres usa `INSERT … ON CONFLICT DO NOTHING`
+  (sin TTL); el store en memoria es sólo para tests y se niega a iniciar con
+  `NODE_ENV=production`. En producción, configura `X402_REPLAY_DATABASE_URL`
+  (o un `DATABASE_URL` postgres://) para el store durable.
 - **Verificación contra Horizon**, nunca contra el cliente.
 
 ## Tests
