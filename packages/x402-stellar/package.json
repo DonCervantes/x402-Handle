@@ -8,12 +8,19 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./server": "./src/server.ts",
-    "./verify": "./src/verify.ts"
+    "./hono": "./src/server.ts",
+    "./core": "./src/core.ts",
+    "./express": "./src/adapters/express.ts",
+    "./fastify": "./src/adapters/fastify.ts",
+    "./next": "./src/adapters/next.ts",
+    "./verify": "./src/verify.ts",
+    "./init": "./src/cli/init.ts"
   },
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "verify": "bun run typecheck && bun test"
+    "verify": "bun run typecheck && bun test",
+    "handle:init": "bun src/cli/init.ts init"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^16.0.1",

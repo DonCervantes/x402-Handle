@@ -11,7 +11,10 @@ Un endpoint protegido devuelve `402 Payment Required` con un challenge (destino,
 ```
 src/
 ├── types.ts        # esquemas Zod del protocolo
-├── server.ts       # middleware estilo Hono/Express
+├── core.ts         # handleX402 framework-agnostic (challenge/verify/replay)
+├── server.ts       # adapter Hono (subpath ./hono)
+├── adapters/       # adapters Express, Fastify y Next.js App Router
+├── cli/init.ts     # `handle init` — scaffold de .env + snippet del middleware
 ├── client.ts       # helper para agentes (paga + reintenta)
 ├── verify.ts       # verificación on-chain (consulta Horizon)
 └── replay-store.ts # idempotencia atómica y durable por tx_hash
@@ -75,6 +78,31 @@ Before adding a signer/submitter, the integration must:
 - threat-model the drain risk alongside issue #6
 
 Use `decideSponsorship` as the deterministic policy layer; transaction construction, authorization, persistence, and metrics belong to the deployment-specific sponsor service.
+
+## Adapters por framework
+
+El protocolo vive en `createX402Core` (`handleX402(input) → outcome`), y cada
+framework usa un adapter fino con la misma configuración:
+
+```ts
+import { x402Express } from "@flovia/x402-stellar/express";   // app.use("/api/*", ...)
+import { x402Fastify } from "@flovia/x402-stellar/fastify";   // addHook("preHandler", ...)
+import { withX402 } from "@flovia/x402-stellar/next";         // export const GET = withX402(handler, opts)
+import { x402Stellar } from "@flovia/x402-stellar/hono";      // app.use("/api/*", ...)
+```
+
+Cada adapter corre la misma suite de conformance (challenge 402, pago válido,
+replay, memo expirado) — ver `tests/conformance.ts` y `tests/adapter-*.test.ts`.
+Ejemplos completos por framework: [docs/x402-adapters.md](../../docs/x402-adapters.md).
+
+## Provider onboarding (`handle init`)
+
+```bash
+bun run handle:init <hono|express|fastify|next>
+```
+
+Scafroldea las variables requeridas en `.env` sin pisar valores existentes e
+imprime el snippet del middleware para el framework elegido.
 
 ## Decisiones clave
 

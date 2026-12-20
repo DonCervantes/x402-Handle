@@ -1,5 +1,10 @@
 // code/x402-stellar-middleware/src/index.ts
 export { x402Stellar } from "./server";
+export { createX402Core } from "./core";
+export { x402Express } from "./adapters/express";
+export { x402Fastify, x402FastifyPreHandler } from "./adapters/fastify";
+export { withX402, x402Next } from "./adapters/next";
+export { runHandleInit, scaffoldEnvContents, parseHandleFramework } from "./cli/init";
 export { x402Pay } from "./client";
 export { verifyUsdcPayment } from "./verify";
 export {
@@ -34,4 +39,17 @@ export type {
   PostgresReplayStoreOpts,
   ReplayStoreEnv,
 } from "./replay-store";
+export type {
+  X402RequestInput,
+  X402PaymentReceipt,
+  X402Outcome,
+  X402CoreOpts,
+} from "./core";
+export type { ExpressX402Request, ExpressX402Response } from "./adapters/express";
+export type { FastifyX402Request, FastifyX402Reply } from "./adapters/fastify";
+export type {
+  X402NextRouteHandler,
+  X402NextRouteContext,
+} from "./adapters/next";
+export type { HandleFramework, HandleInitOpts } from "./cli/init";
 export type { X402PayOpts, X402PayResult } from "./client";
